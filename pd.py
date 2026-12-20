@@ -455,9 +455,11 @@ class Decoder(srd.Decoder):
     api_version = 3
     id = 'espi'
     # DSView formats list-viewer column titles as "<name>: <row title>".
-    # Keep name empty so the redundant "eSPI: " prefix is not added to every
-    # column header (find the decoder by its id 'espi' in the decoder list).
-    name = ''
+    # Standard DSView decoder name: must be non-empty so the decoder is
+    # visible/searchable in the "Decoder" selection list (searches both
+    # name and id; id is 'espi'). Table headers are prefixed with
+    # "eSPI: " by DSView because this name is used for row titles.
+    name = 'eSPI'
     longname = 'Enhanced Serial Peripheral Interface (eSPI)'
     desc = 'Intel eSPI bus (Base Specification R1.5).'
     license = 'gplv2+'
