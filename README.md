@@ -19,7 +19,7 @@
 1. 将整个 `eSPI` 文件夹复制到 DSView 安装目录的 `decoders` 目录下。
    - Windows 默认路径：`C:\Program Files\DSView\decoders\eSPI`（需要管理员权限写入）。
 2. 重启 DSView。
-3. 在“解码”面板中搜索解码器 id `espi` 并添加。
+3. 在“解码”面板中搜索 `eSPI`（或 id `espi`）并添加。
 
 ## 使用
 
@@ -47,7 +47,7 @@
 
 解码结果可在 **协议列表查看器** 和波形区的 `eSPI_Bus bits` 行查看：
 
-- 协议列表列：`OpCode/Response | Details | Data | STS | CRC | Memo`
+- 协议列表列：`eSPI: OpCode/Response | eSPI: Details | eSPI: Data | eSPI: STS | eSPI: CRC | eSPI: Memo`（DSView 会固定加上 `<解码器 name>: ` 前缀）
 - `Details` 每个属性单独占一行，寄存器字段名后带 `(BITx)` / `(BITx:y)` 位域标注。
 - `Data` 显示全部原始字节，每行最多 8 字节：`00~07: ...`、`08~15: ...`、`16~23: ...` 等。
 - `STS` 响应主行显示 `0xXXXX`，从下一行起逐位显示 12 个有效状态位（BIT10/11/14/15 为保留位不显示，置位时在 `Memo` 告警）。
@@ -58,7 +58,7 @@
 ### 解码器选项
 
 - 注解行共 7 个：`OpCode/Response`、`Details`、`Data`、`STS`、`CRC`、`Memo`、`eSPI_Bus bits`，加上最上方整个解码器的显示开关，共 8 个眼睛开关。
-- 第一个没有文字的眼睛开关是整个解码器在波形区的显示开关；由于解码器 `name` 为空（避免协议表头带 `eSPI:` 前缀），该行标签为空。
+- 第一个眼睛开关是整个解码器在波形区的显示开关，标签为 `eSPI`（解码器 `name = 'eSPI'`，同时用于在解码器列表中显示和搜索）。
 - 信号通道选择和参数设置位于这些开关之后。
 - `eSPI_Bus bits` 标题含 `bit`，DSView 默认将其仅作为波形显示行，不加入协议结果表列。
 
