@@ -662,6 +662,13 @@ class Decoder(srd.Decoder):
             cells[COL_MEMO] = ('; '.join(memo_parts), cls, ss, es)
         return cells
 
+    # Table cells are single-line text; DSView draws no visible column
+    # separators (showGrid is off). Pad each non-empty cell with spaces so
+    # adjacent column contents leave a visual gutter; the column resize
+    # boundary still lies between columns.
+    def _pad_table_text(self, text):
+        return '  ' + text + '  '
+
     def _put_col(self, cell, default_cls, prefix=''):
         if cell is None or cell[0] in (None, ''):
             self.put(0, 0, self.out_ann, [default_cls, ['']])
@@ -673,7 +680,8 @@ class Decoder(srd.Decoder):
             ss = 0
         if es is None or es < ss:
             es = ss
-        self.put(ss, es, self.out_ann, [cls, [prefix + text]])
+        self.put(ss, es, self.out_ann,
+                 [cls, [prefix + self._pad_table_text(text)]])
 
     def _collect_detail_items(self, cells):
         op_cell = cells.get(COL_OPCODE)
@@ -751,7 +759,8 @@ class Decoder(srd.Decoder):
         self._put_col(op_cell, ANN_OPCODE)
         if detail_item is not None:
             text, ss, es = detail_item
-            self.put(ss, es, self.out_ann, [ANN_CYCTYPE, [text]])
+            self.put(ss, es, self.out_ann,
+                     [ANN_CYCTYPE, [self._pad_table_text(text)]])
         else:
             self.put(0, 0, self.out_ann, [ANN_CYCTYPE, ['']])
         self._put_col(data_cell, ANN_DATA_COL)
