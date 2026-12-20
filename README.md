@@ -84,6 +84,8 @@
 
 ## 解码范围
 
+完整的命令/寄存器/字段支持矩阵及不支持项见 [PROTOCOL_SUPPORT.md](PROTOCOL_SUPPORT.md)。
+
 - **链路/握手**：CS# 帧、Command Phase、2 时钟 TAR、WAIT_STATE（可多个，不参与 CRC）、Response Phase、NO_RESPONSE、In-band RESET（FFh，无 CRC/响应，16 时钟保持）、CRC-8（多项式 07h、初值 00h，按字节 MSB 先）。
 - **I/O 模式**：Single / Dual / Quad 位序与字节重组；Dual/Quad 下 TAR 仍固定为 2 个串行时钟。
 - **通道无关命令**：GET_STATUS（含 Response Modifier 追加的 Peripheral Completion / Virtual Wire / Flash Completion）、GET_CONFIGURATION、SET_CONFIGURATION。
