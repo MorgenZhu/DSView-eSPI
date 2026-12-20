@@ -1,6 +1,6 @@
 # DSView eSPI 协议解码器
 
-基于 Intel eSPI Base Specification R1.5（文档号 327432-005，2022-05）实现的 DSView 协议解码器。
+基于 Intel **eSPI Base Specification R1.5**（文档号 327432-005，2022-05）实现的 DSView 协议解码器。仅修改解码器本身，不修改 DSView 程序。
 
 ## 文件
 
@@ -8,16 +8,20 @@
 - `pd.py`：解码器实现（`api_version = 3`，兼容 DSView 内置 Python 3.6）。
 - `README.md`：本说明。
 
-## 安装与使用
+## 兼容的 DSView 版本
 
-1. 将整个 `eSPI` 文件夹复制到 DSView 安装目录的 `decoders` 目录下（Windows 默认 `C:\Program Files\DSView\decoders\eSPI`，需要管理员权限写入）。
-2. 重启 DSView，在“解码”面板中搜索 `espi`（解码器 id）并添加。
-3. 绑定通道并设置参数，然后在波形/协议列表查看解码结果。
+- 已在 **DSView 1.3.2（Windows）** 上测试通过。
+- 使用 DSView 标准协议解码器接口 `api_version = 3`，面向内置 Python 3.6 环境。
+- 不依赖任何 DSView 补丁或修改；适用于支持该解码器接口的标准 DSView。
 
-> 说明：DSView 列表查看器会把列标题固定格式化为 `<解码器 name>: <行标题>`。
-> 为避免每个列标题都带上冗余的 `eSPI: ` 前缀，本解码器将显示名 `name` 置为空字符串，
-> 因此列标题显示为 `: OpCode/Response`、`: Details`、`: Memo`（剩余的一个 `: ` 是 DSView 固定添加的分隔符，解码器无法去掉）。
-> 解码器在协议选择列表中请通过 id `espi` 搜索添加；预置的 `.dsl` 测试波形不受影响。
+## 安装
+
+1. 将整个 `eSPI` 文件夹复制到 DSView 安装目录的 `decoders` 目录下。
+   - Windows 默认路径：`C:\Program Files\DSView\decoders\eSPI`（需要管理员权限写入）。
+2. 重启 DSView。
+3. 在“解码”面板中搜索解码器 id `espi` 并添加。
+
+## 使用
 
 ### 通道
 
@@ -29,80 +33,155 @@
 | `IO[1]` | 是 | 数据线 I/O[1]（Single 模式响应/CITO，空闲时可作 Alert） |
 | `IO[2]` | 否 | Quad I/O 必需 |
 | `IO[3]` | 否 | Quad I/O 必需 |
-| `ALERT#` | 否 | Alert 引脚（低有效），用于标注 Alert 事件 |
-| `RESET#` | 否 | eSPI Reset 引脚（低有效），用于标注复位事件并在 auto 模式下恢复 Single |
+| `ALERT#` | 否 | Alert 引脚（低有效），标注 Alert 事件 |
+| `RESET#` | 否 | eSPI Reset 引脚（低有效），标注复位事件并在 auto 模式下恢复 Single |
 
 ### 参数
 
 | 参数 | 取值 | 默认 | 说明 |
 |---|---|---|---|
-| `io_mode` | `single` / `dual` / `quad` / `auto` | `single` | 固定 I/O 模式，或 `auto`：从 Single 开始，跟随 SET_CONFIGURATION（偏移 008h，位 27:26）在 CS# 撤销后切换；In-band RESET 或 RESET# 后回到 Single |
+| `io_mode` | `single` / `dual` / `quad` / `auto` | `single` | 固定 I/O 模式；`auto` 从 Single 开始，跟随 `SET_CONFIGURATION`（偏移 `008h`，位 `[27:26]`）在 CS# 撤销后切换；In-band RESET 或 `RESET#` 后回到 Single |
 | `cs_polarity` | `active-low` / `active-high` | `active-low` | 片选有效电平 |
 
-### 输出显示
+### 结果查看
 
-**协议列表查看器（解码结果表）**使用 6 列结构，每列职责明确：
+解码结果可在 **协议列表查看器** 和波形区的 `eSPI_Bus bits` 行查看：
 
-| 列 | 内容 |
-|---|---|
-| `OpCode/Response` | 命令操作码（如 `GET_CONFIGURATION(21)`、`PUT_VWIRE(04)`）与响应码（如 `ACCEPT(08)`、`DEFER(01)`、`NO_RESPONSE(FF)`、`WAIT_STATE(0F)`） |
-| `Details` | 每行只显示一个属性：响应字段（`RSP Mod=...`、`RSP RSV=...`、`RSP WAIT_STATE=...`）、`CycleType=...`、`Tag=...`、`LEN=...`（原始值 + 实际字节数，000 表示 4096 字节）、`Address=...`、`SC=...`（含 P1P0），以及寄存器字段、Message/LTR、Virtual Wire、SMBus、Flash Erase 等逐属性解码行 |
-| `Data` | 原始数据字节；主行显示 `00~07: ...`，超过 8 字节的部分以 `08~15: ...`、`16~23: ...` 续行显示；字节序号固定补零为两位（`XX~YY:`），每行最多 8 字节，保证各行数据列对齐；续行只占用 `Data` 列 |
-| `STS` | 响应主行显示原始 `0xXXXX` 值；从主行下一行开始，按位逐行显示全部 12 个有效 STS 字段（`STS[0] PC_FREE=1` … `STS[9] FLASH_NP_FREE=0`、`STS[12] FLASH_C_AVAIL=0`、`STS[13] FLASH_NP_AVAIL=0`）；保留位 BIT10/11/14/15 不显示以节省行数；全部 STS 行显示完成后才开始下一条命令的表格行 |
-| `CRC` | 只显示当前行的 CRC 值（两位十六进制，如 `3F`、`A7`）：命令主行显示命令 CRC，响应主行显示响应 CRC；其他明细行为空；CRC 不匹配时在 `Memo` 告警 |
-| `Memo` | 告警与备注（CRC 不匹配、保留位非 0、长度不一致等） |
-
-主要显示规则：
-
-- **Details 每属性一行**：DSView 表格单元格为单行且不会因 `\n` 自动增加行高，因此解码器把每个属性输出为 `Details` 列中的独立表格行：主行仍同时显示 `OpCode/Response`、`Data` 首组、`STS` 原始值、`CRC` 值和 `Memo`，后续属性依次另起表格行，`Details` 列不再使用 ` | ` 或逗号把多个属性拼在同一行。
-- **列对齐**：同一帧命令或响应的后续行按行号对齐到各列：`Details` 属性、`Data` 续行和 `STS` 字段可共享同一表格行；所有列都显示完毕后才会输出下一条命令/响应的主行，避免 STS 行与下一条命令交叉。
-- **响应字段**：响应码在 `OpCode/Response` 列（如 `ACCEPT(08)`），`Details` 列逐行显示 `RSP Mod=0 (No append)`、`RSP RSV=0`、`RSP WAIT_STATE=3` 解析 RSP[7:6] Response Modifier、RSP[5:4] RSV 以及 WAIT_STATE 次数；`WAIT_STATE(0F)` 行逐行显示 `RSP Mod=0`、`RSP RSV=0`、`RSP Delay=+1 byte-time`。
-- **STS（Status）全字段**：每个响应主行在 `STS` 列显示原始 `0xXXXX`；从**主行下一行**开始，在 `STS` 列每行显示一个有效字段，共 12 行（BIT0–BIT9、BIT12、BIT13，如 `STS[0] PC_FREE=...`、`STS[9] FLASH_NP_FREE=...`、`STS[12] FLASH_C_AVAIL=...`、`STS[13] FLASH_NP_AVAIL=...`）；保留位 BIT10/BIT11/BIT14/BIT15 不显示以节省行数；STS 行与同一响应的 Details/Data 续行并排对齐，12 行全部显示完成后才开始下一条命令。保留位非 0 时仍在 `Memo` 给出告警。
-- **CRC**：`CRC` 列位于 `STS` 之后、`Memo` 之前；只显示当前命令或应答的 CRC 十六进制值（如 `3F`、`A7`），不附加 `!`、`OK` 或计算值；CRC 不匹配时在 `Memo` 列给出 `Warning: ... CRC mismatch ...`。
-- **Data 原始数据**：所有原始数据字节全部显示，按每行最多 8 字节拆分：主行 `Data` 列显示 `00~07: ...`，超过 8 字节的部分以 `08~15: ...`、`16~23: ...`、`24~31: ...` 等续行显示，不再截断；字节范围标签固定宽度（两位补零 + `~`），使各行字节数据起点对齐；SMBus 的 `SMBus Data` 也在 `Details` 列按每行最多 8 字节显示。
-- **命令/响应负载字段**：GET/SET_CONFIGURATION 寄存器每个字段一行，并在字段名后用 `(BITx)` / `(BITx:y)` 注明位域（如 `General: CRC_ChkEn(BIT31)=0`、`General: IOMode(BIT27:26)=Dual(1)`、`Channels: PC(BIT0)=1` 等）；Message 逐行显示 `Message: Routing=...`、`Message: Code=...`、`Message: Specific=...`；LTR 逐行显示 `LTR: RQ=...`、`LTR: RSV=...`、`LTR: LS=...`、`LTR: LV=...`、`LTR: Latency=...`、`LTR: RSV_Bytes=...`；SMBus 逐行显示 `SMBus: Addr=...`、`SMBus: Addr7=...`、`SMBus: R/W#=...`、`SMBus: Cmd=...`、`SMBus: ByteCount=...`、`SMBus: PEC=...`；Flash Erase 逐行显示 `Flash Erase: SizeCode=...`、`Flash Erase: Target=...`、`Flash Erase: Controller=...`；RPMC 设备索引直接包含在 `CycleType=...` 中（如 `CycleType=RPMC Op.1 Dev0(03)`）。
-
-对于 GET_CONFIGURATION / SET_CONFIGURATION，`008h` 寄存器在 `Details` 列逐行展开为例如：`General: CRC_ChkEn(BIT31)=0`、`General: RespModEn(BIT30)=0`、`General: RTC_BMC(BIT29)=1`、`General: AlertMode(BIT28)=Alert#pin(1)`、`General: IOMode(BIT27:26)=Dual(1)`、`General: IOSupport(BIT25:24)=Single(0)`、`Alert/Freq: OD_AlertSel(BIT23)=0(driven)`、`Alert/Freq: OpFreq(BIT22:20)=20MHz(0)`、`Alert/Freq: OD_AlertSup(BIT19)=0`、`Alert/Freq: MaxFreq(BIT18:16)=20MHz(0)`、`General: WAIT_Max(BIT15:12)=16`、`Channels: PC(BIT0)=1` … 每个属性独立一行且带 BIT 位域标注。
-
-已支持的寄存器位域展开：`004h` Device Identification、`008h` General Capabilities and Configurations、`010h` Channel 0、`020h` Channel 1、`030h` Channel 2、`040h` Channel 3、`044h`/`048h`/`04Ch` Channel 3 Capabilities and Configurations 2/3/4。
-
-**波形显示行 `eSPI_Bus bits`**：原 `Waveform bits` 行已改名为 `eSPI_Bus bits`；名称保留 `bit` 关键字，使标准 DSView 只把它作为波形显示行而不加入协议结果表列（DSView 仅对标题含 `bit`/`warning` 的行默认隐藏表格列）。保持紧凑的彩色字段色块，与波形逐字节/逐字段对齐。受标准 DSView 固定 16 色调色板限制，解码器使用最接近的调色板颜色：命令 `#FCAE3E`、地址 `#64D1D2`、CRC `#4EDC44`、RESP `#D476C4`、TAR `#AD7FA8`、Data `#729FCF`、STS `#55D795`；事件色块等沿用原调色板。
-
-> 兼容性说明：本解码器面向**未经修改的标准 DSView** 发布。以下显示效果需要修改 DSView 程序，因此暂不实现：
-> - 仅将解码行设为 2 倍高度而保持逻辑信号行 1X（标准 DSView 所有可见行共用统一行高，仅 `Max Height` 可整体调整）；
-> - 精确自定义 RGB 色值（含 TAR 纯黑）；解码器只能引用 DSView 固定的 16 色调色板；
-> - 字段改为长方形相邻、纯黑虚线分隔及固定像素间隙（标准 DSView 原生绘制带尖角字段块，间隙会随缩放变化）。
+- 协议列表列：`OpCode/Response | Details | Data | STS | CRC | Memo`
+- `Details` 每个属性单独占一行，寄存器字段名后带 `(BITx)` / `(BITx:y)` 位域标注。
+- `Data` 显示全部原始字节，每行最多 8 字节：`00~07: ...`、`08~15: ...`、`16~23: ...` 等。
+- `STS` 响应主行显示 `0xXXXX`，从下一行起逐位显示 12 个有效状态位（BIT10/11/14/15 为保留位不显示，置位时在 `Memo` 告警）。
+- `CRC` 列只显示当前命令或响应的 CRC 十六进制值（如 `3F`、`A7`）；不匹配时在 `Memo` 告警。
+- `Memo` 显示告警和备注。
+- 波形区显示单行 `eSPI_Bus bits` 彩色字段块（命令、地址、数据、CRC、TAR、响应、STS、事件等）。
 
 ### 解码器选项
 
 - 注解行共 7 个：`OpCode/Response`、`Details`、`Data`、`STS`、`CRC`、`Memo`、`eSPI_Bus bits`，加上最上方整个解码器的显示开关，共 8 个眼睛开关。
-- 第一行没有文字的眼睛开关是**整个解码器在波形区的显示开关**；由于解码器 `name` 为空以保持协议表头无 `eSPI:` 前缀，该行标签为空。
-- 信号通道选择（`CLK`、`CS#`、`IO[0]`、`IO[1]` 及可选通道 `IO[2]`、`IO[3]`、`ALERT#`、`RESET#`）和参数（`io_mode`、`cs_polarity`）紧随这 8 行开关之后显示。
-- `eSPI_Bus bits` 是波形显示行名称；因标题包含 `bit`，标准 DSView 默认不把它作为协议表列显示。
+- 第一个没有文字的眼睛开关是整个解码器在波形区的显示开关；由于解码器 `name` 为空（避免协议表头带 `eSPI:` 前缀），该行标签为空。
+- 信号通道选择和参数设置位于这些开关之后。
+- `eSPI_Bus bits` 标题含 `bit`，DSView 默认将其仅作为波形显示行，不加入协议结果表列。
 
-测试波形 `.dsl` 的 `show` 配置默认只在波形中显示 `eSPI_Bus bits` 行、隐藏 `OpCode/Response`、`Details`、`Data`、`STS`、`CRC`、`Memo` 表格行；在 DSView 中手动添加解码器时，可通过行显示设置隐藏/显示所需行。
+## 支持的解码功能
 
-## 解码范围
+### 链路层与帧级
 
-完整的命令/寄存器/字段支持矩阵及不支持项见 [PROTOCOL_SUPPORT.md](PROTOCOL_SUPPORT.md)。
+- Single / Dual / Quad I/O 模式，Dual/Quad 下 TAR 仍固定为 2 个串行时钟。
+- `auto` I/O 模式跟踪（`SET_CONFIGURATION` 偏移 `008h` 的 `I/O Mode Select[27:26]`）。
+- CS# 帧边界、Command Phase、TAR、Response Phase。
+- WAIT_STATE（可连续多个，不参与响应 CRC）。
+- CRC-8 校验（多项式 `07h`、初值 `00h`、MSB 先）；命令和响应的 CRC 均计算并检查，不匹配在 `Memo` 告警。
+- 响应码：`ACCEPT(8)`、`DEFER(1)`、`NON_FATAL_ERROR(2)`、`FATAL_ERROR(3)`、`WAIT_STATE(F)`、`NO_RESPONSE(FF)`。
+- Response Modifier（`RSP[7:6]`）和 RSV（`RSP[5:4]`）解析；GET_STATUS + ACCEPT 时支持追加的 Peripheral Completion / Virtual Wire / Flash Completion。
+- Status（STS）16 位字段：解析并显示 BIT0–BIT9、BIT12、BIT13 共 12 个有效位；BIT10/11/14/15 保留位检查告警。
+- NO_RESPONSE（全 `FF` 或响应阶段数据线保持高电平）。
+- In-band RESET（`FFh`）：不计 CRC/响应，检查 16 时钟保持阶段。
+- 可选 `ALERT#` / `RESET#` 事件；Single 模式下 CS# 有效时 `IO[1]` 为低标注 Alert。
+- 帧从中间开始、响应缺失、尾部多余时钟等异常会给出告警；单帧解析错误只终止当前 CS# 帧，后续帧继续解析。
 
-- **链路/握手**：CS# 帧、Command Phase、2 时钟 TAR、WAIT_STATE（可多个，不参与 CRC）、Response Phase、NO_RESPONSE、In-band RESET（FFh，无 CRC/响应，16 时钟保持）、CRC-8（多项式 07h、初值 00h，按字节 MSB 先）。
-- **I/O 模式**：Single / Dual / Quad 位序与字节重组；Dual/Quad 下 TAR 仍固定为 2 个串行时钟。
-- **通道无关命令**：GET_STATUS（含 Response Modifier 追加的 Peripheral Completion / Virtual Wire / Flash Completion）、GET_CONFIGURATION、SET_CONFIGURATION。
-- **Peripheral Channel**：PUT_PC / GET_PC / PUT_NP / GET_NP；Memory Read/Write 32/64；Message 与 Message with Data（LTR）；Short I/O Read/Write（1/2/4 字节）；Short Memory Read/Write 32（1/2/4 字节）；Completion With/Without Data（First/Middle/Last/Only）；Unsuccessful Completion；连接/延迟完成（ACCEPT+completion、DEFER、错误响应）；CRC 校验。
-- **Virtual Wire Channel**：PUT_VWIRE / GET_VWIRE；Count 与多组 Index/Data；Index 0–1 IRQ、Index 2–7 系统事件（逐位 Valid/Level 名称）、Index 128–255 GPIO Expander、Index 64–127 平台自定义、Index 8–63 保留。
-- **OOB Channel**：PUT_OOB / GET_OOB；Cycle Type 21h；SMBus Target Address、Command（0Fh 标注 MCTP）、Byte Count、Data、可选 PEC；长度一致性告警。
-- **Flash Channel**：PUT_FLASH_C / GET_FLASH_NP / PUT_FLASH_NP / GET_FLASH_C；Flash Read/Write/Erase；RPMC Op.1/Op.2（4 个设备选择）；读/写/擦除完成包与 RPMC 完成包；成功/不成功完成与分片 P1P0。
-- **其他**：可选通道未绑定时的降级处理；捕获从帧中间开始时的部分帧告警。
+### 支持的命令
 
-## 已知限制
+| 命令 | 编码 | 说明 |
+|---|---|---|
+| `PUT_PC` | `00h` | Peripheral Channel 数据包（写请求、Message、Completion 等） |
+| `GET_PC` | `01h` | 响应解析 Peripheral Channel 数据包 |
+| `PUT_NP` | `02h` | Peripheral Channel 非投递请求；ACCEPT 响应解析 connected completion |
+| `GET_NP` | `03h` | 响应解析 Peripheral Channel 数据包 |
+| `PUT_IORD_SHORT` | `40h–43h` | Short I/O Read，长度 1/2/4 字节，16 位地址 |
+| `PUT_IOWR_SHORT` | `44h–47h` | Short I/O Write，长度 1/2/4 字节，16 位地址 + 数据 |
+| `PUT_MEMRD32_SHORT` | `48h–4Bh` | Short Memory Read 32，长度 1/2/4 字节，32 位地址 |
+| `PUT_MEMWR32_SHORT` | `4Ch–4Fh` | Short Memory Write 32，长度 1/2/4 字节，32 位地址 + 数据 |
+| `PUT_VWIRE` | `04h` | Virtual Wire 包 |
+| `GET_VWIRE` | `05h` | 响应解析 Virtual Wire 包 |
+| `PUT_OOB` | `06h` | OOB（Tunneled SMBus）消息 |
+| `GET_OOB` | `07h` | 响应解析 OOB 消息 |
+| `PUT_FLASH_C` | `08h` | Flash Access Completion（Controller Attached 模式） |
+| `GET_FLASH_NP` | `09h` | 响应解析 Flash Access 请求（Controller Attached 模式） |
+| `PUT_FLASH_NP` | `0Ah` | Flash Access 请求（Target Attached 模式），ACCEPT 响应解析 completion |
+| `GET_FLASH_C` | `0Bh` | 响应解析 Flash Access Completion（Target Attached 模式） |
+| `GET_STATUS` | `25h` | 读取 Status；支持 Response Modifier 追加数据包 |
+| `GET_CONFIGURATION` | `21h` | 读取目标配置寄存器（16 位地址 + 1 DW） |
+| `SET_CONFIGURATION` | `22h` | 写入目标配置寄存器（16 位地址 + 1 DW） |
+| `RESET` | `FFh` | In-band RESET |
 
-- 单个解码器实例使用一个 CS# 通道；多目标总线可分别添加多个解码器实例或只解码其中一路片选。
-- DSView 原生表格单元格不支持多行文本换行显示，因此 `Details` 列每个属性占一个独立表格行；长抓包的表格行数会明显增加。
-- 为了完整解析 STS，每个响应在 `STS` 列逐位产生 12 行有效字段（从响应主行下一行开始，与 Details/Data 续行并排对齐；保留位 BIT10/11/14/15 不显示）；长抓包（数万帧）协议列表行数和 DSView 解码时间会相应增加。
-- Virtual Wire 的平台自定义和保留索引按原始数据展示。
+### Peripheral Channel（Channel 0）
+
+- Memory Read 32 / Memory Write 32 / Memory Read 64 / Memory Write 64。
+  - 解析 Cycle Type、Tag、Length（`0` 解析为 4096 字节）、32/64 位 Address；写请求解析全部写数据。
+- Message / Message with Data（`10h–1Fh` 的编码范围）。
+  - 解析 Routing、Message Code、4 个 Message Specific Byte；LTR（Message Code `01h`）进一步解析 RQ、RSV、Latency Scale、Latency Value、计算延迟和保留字节；Message with Data 解析全部载荷。
+  - 其他 Message Code 显示为 Reserved 和原始 Specific 字节，不提供进一步语义。
+- Successful Completion Without Data（`06h`）。
+- Successful Completion With Data（`09h/0Bh/0Dh/0Fh`）：解析 Split P1P0（MIDDLE/FIRST/LAST/ONLY）、Tag、Length、全部数据。
+- Unsuccessful Completion Without Data（`08h/0Ah/0Ch/0Eh`）：解析 Split P1P0、Tag、Length，保留编码和非法 Length 给出告警。
+
+### Virtual Wire Channel（Channel 1）
+
+- Virtual Wire Count（6 位 Count + 保留位 `[7:6]` 检查）；组数 = Count + 1。
+- Index `0–1`：Interrupt，解析 IRQ 号（0–255）、Level（assert/deassert）和原始 Data。
+- Index `2–7`：System Event，解析 Valid/Level 及有效信号名：
+  - `SLP_S3#` / `SLP_S4#` / `SLP_S5#`
+  - `SUS_STAT#` / `PLTRST#` / `OOB_RST_WARN`
+  - `OOB_RST_ACK` / `WAKE#` / `PME#`
+  - `TARGET_BOOT_LOAD_DONE` / `ERROR_FATAL` / `ERROR_NONFATAL` / `TARGET_BOOT_LOAD_STATUS`
+  - `SCI#` / `SMI#` / `RCIN#` / `HOST_RST_ACK`
+  - `HOST_RST_WARN` / `SMIOUT#` / `NMIOUT#`
+- Index `8–63`：Reserved，显示原始 Data。
+- Index `64–127`：Platform-specific，显示原始 Data。
+- Index `128–255`：GPIO Expander，解析 Valid/Level 和有效 GPIO0–GPIO3 名称与值。
+- 原始字节完整显示在 `Data` 列（每行最多 8 字节）。
+
+### OOB Channel（Channel 2）
+
+- Cycle Type `21h`（OOB Tunneled SMBus Message）。
+- 解析 Tag、Length、原始数据。
+- SMBus block write 字段：Target Address（7-bit 地址、R/W#）、Command（`0Fh` 标注 MCTP，其余标记 Generic SMBus block write）、Byte Count、Data（每行最多 8 字节）、可选 PEC 的显示。
+- Length/Byte Count 一致性、payload 截断、payload 后多余字节、地址 R/W# 位异常均给出告警。
+
+### Flash Access Channel（Channel 3）
+
+- Flash Read（`00h`）：Tag、Length、32 位 Address。
+- Flash Write（`01h`）：Tag、Length、32 位 Address、全部写数据。
+- Flash Erase（`02h`）：Tag、LEN、32 位 Address，并解码 `LEN[2:0]` 块大小（同时给出 Target Attached 与 Controller Attached 映射）。
+- RPMC Op.1 / Op.2（4 个设备选择）：解析设备索引、Tag、Length 和原始数据；Op.2 检查 Length 应为 0。
+- Flash/通用 Completion：Successful Completion Without Data（`06h`）、Successful Completion With Data（`09h/0Bh/0Dh/0Fh`）、Unsuccessful Completion Without Data（`08h/0Ah/0Ch/0Eh`）。
+
+### 目标配置寄存器解码
+
+支持 `GET_CONFIGURATION` / `SET_CONFIGURATION` 对以下 9 个寄存器做字段解码，字段名后标注 `(BITx)` / `(BITx:y)`：
+
+| 偏移 | 寄存器 | 解码字段 |
+|---|---|---|
+| `004h` | Device Identification | `VersionID[7:0]`、`RSV[31:8]` |
+| `008h` | General Capabilities and Configurations | `CRC_ChkEn[31]`、`RespModEn[30]`、`RTC_BMC[29]`、`AlertMode[28]`、`IOMode[27:26]`、`IOSupport[25:24]`、`OD_AlertSel[23]`、`OpFreq[22:20]`、`OD_AlertSup[19]`、`MaxFreq[18:16]`、`WAIT_Max[15:12]`、`Channels PC/VW/OOB/Flash[3:0]`、`RSV[7:4]`、`RSV[11:8]` |
+| `010h` | Channel 0 Capabilities and Configurations (Peripheral) | `MaxReadReq[14:12]`、`MaxPayloadSel[10:8]`、`MaxPayloadSup[6:4]`、`BusMaster[2]`、`Ready[1]`、`Enable[0]` |
+| `020h` | Channel 1 Capabilities and Configurations (Virtual Wire) | `OpMaxCount[21:16]`、`MaxCountSup[13:8]`、`Ready[1]`、`Enable[0]` |
+| `030h` | Channel 2 Capabilities and Configurations (OOB) | `MaxPayloadSel[10:8]`、`MaxPayloadSup[6:4]`、`Ready[1]`、`Enable[0]` |
+| `040h` | Channel 3 Capabilities and Configurations (Flash) | `RPMC_Op1[31:24]`、`RPMC_Cnt[23:20]`、`SharingCap[17:16]`、`MaxReadReq[14:12]`、`SharingMode[11]`、`MaxPayloadSel[10:8]`、`MaxPayloadSup[7:5]`、`EraseBlockSize[4:2]`、`Ready[1]`、`Enable[0]` |
+| `044h` | Channel 3 Capabilities and Configurations 2 | `RPMC_Devices[23:22]`、`RPMC_Counters[21:16]`、`EraseBlocks[15:8]`、`MaxReadReq[2:0]` |
+| `048h` | Channel 3 Capabilities and Configurations 3 | `Dev2 RPMC_Op1[31:24]`、`Dev2 RPMC_Cnt[23:20]` |
+| `04Ch` | Channel 3 Capabilities and Configurations 4 | `Dev4 RPMC_Op1[31:24]`、`Dev4 RPMC_Cnt[23:20]`、`Dev3 RPMC_Op1[15:8]`、`Dev3 RPMC_Cnt[7:4]` |
+
+其他保留区间（`000h–003h`、`00Ch–00Fh`、`014h–01Fh`、`024h–02Fh`、`034h–03Fh`、`050h–7FFh`）和平台自定义区间（`800h–FFFh`）仅显示 `Register 0xNNN=0xXXXXXXXX` 原始值，不做字段解析。
+
+## 注意事项
+
+- **仅修改解码器，不修改 DSView**。以下需要修改 DSView 程序的效果暂未实现：
+  - 仅将解码行设为 2 倍高度而逻辑信号行保持 1X；
+  - 精确自定义 RGB 色值（解码器只能用 DSView 固定 16 色调色板的近似色，含 TAR 纯黑无法精确实现）；
+  - 字段改为长方形相邻、纯黑虚线分隔及固定像素间隙。
+- DSView 表格单元格只支持单行显示；解码器在 `Details` 列以独立表格行的方式实现“每个属性一行”。
+- 波形注解行名称为 `eSPI_Bus bits`；保留 `bit` 关键字是为了让标准 DSView 只把它作为波形行、不加入协议结果表列。
+- `eSPI_Bus bits` 行标题必须包含 `bit`；如果改成不含 `bit` 的名称（如 `eSPI_Bus`），标准 DSView 会把它同时显示为结果表的一列。
+- 单帧解析失败（未知命令/未知 Cycle Type/响应不完整等）会显示错误并停止当前 CS# 帧解析，后续 CS# 帧会继续解析。
+- Quad I/O 模式必须绑定 `IO[2]`、`IO[3]` 通道，否则解码器无法启动。
+- 以下内容仅做原始显示或未解析：
+  - 保留/未定义 Opcode、Short 命令保留长度编码 `C1C0=10b`：告警并停止当前帧。
+  - Flash 保留/平台自定义 Cycle Type（`05h`、`07h`、`09h–2Fh`、`30h–3Fh`）：告警并停止当前帧。
+  - 非 LTR Message Code：显示为 Reserved 和原始字节。
+  - OOB MCTP 载荷不解析（仅识别 Command `0Fh` 为 MCTP）；PEC 只显示不校验。
+  - RPMC 请求/完成包只解析设备、Tag、Length、原始数据/通用 Completion，不解析内部 RPMC 语义。
+  - Virtual Wire 不维护跨帧状态，不推断时序事件。
+  - 保留/平台特定寄存器只显示原始值。
+  - 不做完整规范一致性校验（如流控 AVAIL/FREE、MPS/MRRS、4KB 边界、64 位地址高 32 位、Maximum WAIT_STATE、事务排序等）；CRC 始终计算并检查，不依据 `CRC Checking Enable` 配置位关闭。
 - 所有解码注解使用英文，与 DSView 内置解码器风格一致。
-
-## 测试
-
-已使用 DSView v1.3.2 加载本解码器并解码按协议规范生成的合成抓包（覆盖 Single / Dual / Quad / Auto 模式、全部四类通道消息、WAIT_STATE、Alert、NO_RESPONSE、In-band RESET、CRC 错误及多种异常帧）。测试确认解码器可被 DSView 正确识别、所有采样被处理且输出结果与预期一致。
