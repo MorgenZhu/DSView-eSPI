@@ -1234,6 +1234,18 @@ class Decoder(srd.Decoder):
         self._rsp_started = False
         self._rsp_emitted = False
 
+        # A CS# low pulse without any CLK edge is noise, not a frame. Ignore
+        # it completely (no ALERT(IO1)/ALERT#/RESET# event rows); emit only a
+        # single warning for the whole decode run.
+        if not clocks:
+            if not self._no_clk_warned:
+                self._no_clk_warned = True
+                self.emit_standalone_warning(
+                    cs_start, cs_end,
+                    'CS# low without CLK (ignored as noise; '
+                    'further occurrences suppressed)')
+            return
+
         if self.cur_mode == 'single' and self.bit(start_pins[CH_IO1]) == 0:
             self.emit_event_row(cs_start, first_sample, 'ALERT(IO1)',
                                 ['Alert via IO[1] (low at CS# assertion)',
@@ -1245,15 +1257,6 @@ class Decoder(srd.Decoder):
         if self.have_reset and self.bit(start_pins[CH_RESET]) == 0:
             self.emit_standalone_warning(cs_start, first_sample,
                                          'eSPI RESET# is low during frame')
-
-        if not clocks:
-            if not self._no_clk_warned:
-                self._no_clk_warned = True
-                self.emit_standalone_warning(
-                    cs_start, cs_end,
-                    'CS# low without CLK (ignored as noise; '
-                    'further occurrences suppressed)')
-            return
 
         mode = self.cur_mode
         cmd_rd = BitReader(clocks, mode, 'cmd')
