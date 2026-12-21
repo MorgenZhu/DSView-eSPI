@@ -49,6 +49,12 @@
 
 - 说明协议表底部 `查找` 框只搜索当前过滤列（默认为 `OpCode/Response`，单击其他列单元格后会切换为该列），需单击 `<` / `>` 才执行搜索；仅波形显示的 `eSPI_Bus bits` 行（如红色 `ERR:...` 标签）不参与表格搜索。该限制属于 DSView 自身，解码器无法修改；已在 `README.md` 记录用法与替代搜索关键字。
 
+### 协议表列名调整：`Memo` → `ERROR/WARING`
+
+- 按界面显示要求，将协议结果表的最后一列标题由 `eSPI: Memo` 改为 `eSPI: ERROR/WARING`（DSView 自动加上 `eSPI: ` 前缀）；列内容仍为告警、错误说明和备注。
+- 使用 `WARING` 而非完整单词 `WARNING` 的原因：DSView 在 `DecoderStack::build_row()` 中会自动隐藏标题包含 `warning`（不区分大小写）或 `bit` 的注解行，完整拼写会导致该列从协议结果表中消失；`ERROR/WARING` 不包含 `warning` 子串，可正常显示。
+- 仅修改 `annotation_rows` 的显示标题，内部注解类名、列索引 `COL_MEMO` 和波形行保持不变，不影响解码或错误标注；README 同步更新。
+
 ### 兼容性说明
 
 - 仅修改 eSPI 解码器及文档，未修改 DSView 程序（`DSView.exe` 保持原版）。

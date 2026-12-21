@@ -6,10 +6,10 @@
 ##
 ## Outputs:
 ##   * A structured protocol table (OpCode/Response, Details, Data, STS,
-##     Memo) with decoded command/response fields, complete 16-bit Status
-##     (STS) breakdown in its own column after Data, register/VW/LTR/SMBus/
-##     Flash field decode, CRC value only, and all raw Data bytes shown in
-##     lines of at most 8 bytes.
+##     CRC, ERROR/WARING) with decoded command/response fields, complete
+##     16-bit Status (STS) breakdown in its own column after Data, register/
+##     VW/LTR/SMBus/Flash field decode, CRC value only, and all raw Data bytes
+##     shown in lines of at most 8 bytes.
 ##   * A compact coloured field-block row ("eSPI_Bus bits") for the waveform.
 ##
 ## This program is free software; you can redistribute it and/or modify
@@ -564,7 +564,7 @@ class Decoder(srd.Decoder):
         ('5', 'status', 'Status'),
         ('6', 'crc', 'CRC'),
         ('0', 'crc-error', 'CRC error'),
-        ('1', 'memo', 'Memo'),
+        ('1', 'memo', 'Error/Warning notes'),
         ('0', 'warning', 'Warning'),
         # Waveform row annotations
         # Stock DSView uses a fixed 16-color palette; these indices select the
@@ -593,19 +593,21 @@ class Decoder(srd.Decoder):
     )
 
     # Protocol table uses six columns (plus the waveform row):
-    #   OpCode/Response | Details | Data | STS | CRC | Memo
+    #   OpCode/Response | Details | Data | STS | CRC | ERROR/WARING
     # OpCode/Response = command/response opcode; Details = protocol &
     # decoded payload fields; Data = raw bytes (<= 8 bytes/row); STS =
     # Status value and defined-bit decode; CRC = command/response CRC value;
-    # Memo = warnings/notes. The waveform row title keeps "bit" so DSView
-    # hides it from the protocol table (DSView default rule).
+    # ERROR/WARING = warnings/errors/notes. DSView hides annotation rows
+    # whose title contains "warning" or "bit", so the label uses WARING
+    # (not the full word WARNING) to keep the column visible; the waveform
+    # row title keeps "bit" so DSView hides it from the protocol table.
     annotation_rows = (
         ('opcode_response', 'OpCode/Response', (ANN_OPCODE, ANN_RESPONSE)),
         ('details', 'Details', (ANN_CYCTYPE,)),
         ('data', 'Data', (ANN_DATA_COL,)),
         ('sts', 'STS', (ANN_STS_COL,)),
         ('crc', 'CRC', (ANN_CRC_OK, ANN_CRC_ERR)),
-        ('memo', 'Memo', (ANN_MEMO, ANN_WARN)),
+        ('memo', 'ERROR/WARING', (ANN_MEMO, ANN_WARN)),
         ('wave', 'eSPI_Bus bits',
          (W_OPCODE, W_HEADER, W_ADDR, W_DATA, W_CRC, W_CRC_ERR,
           W_TAR, W_RESP, W_STATUS, W_EVENT, W_WARN)),

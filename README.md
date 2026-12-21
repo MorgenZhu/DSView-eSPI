@@ -48,18 +48,18 @@
 
 解码结果可在 **协议列表查看器** 和波形区的 `eSPI_Bus bits` 行查看：
 
-- 协议列表列：`eSPI: OpCode/Response | eSPI: Details | eSPI: Data | eSPI: STS | eSPI: CRC | eSPI: Memo`（DSView 会固定加上 `<解码器 name>: ` 前缀）
+- 协议列表列：`eSPI: OpCode/Response | eSPI: Details | eSPI: Data | eSPI: STS | eSPI: CRC | eSPI: ERROR/WARING`（DSView 会固定加上 `<解码器 name>: ` 前缀）
 - `Details` 每个属性单独占一行，寄存器字段名后带 `(BITx)` / `(BITx:y)` 位域标注。
 - `Data` 显示全部原始字节，每行最多 8 字节：`00~07:AA BB ...`、`08~15:...`、`16~23:...` 等（冒号后不留空格以适配列宽，保证 8 字节单行显示）。
-- `STS` 响应主行显示 `0xXXXX`，从下一行起逐位显示 12 个有效状态位（BIT10/11/14/15 为保留位不显示，置位时在 `Memo` 告警）。
-- `CRC` 列只显示当前命令或响应的 CRC 十六进制值（如 `3F`、`A7`）；不匹配时在 `Memo` 告警。
-- `Memo` 显示告警和备注。
+- `STS` 响应主行显示 `0xXXXX`，从下一行起逐位显示 12 个有效状态位（BIT10/11/14/15 为保留位不显示，置位时在 `ERROR/WARING` 列告警）。
+- `CRC` 列只显示当前命令或响应的 CRC 十六进制值（如 `3F`、`A7`）；不匹配时在 `ERROR/WARING` 列告警。
+- `ERROR/WARING`（原 `Memo` 列）显示告警、错误和备注。列名使用 `WARING` 而非 `WARNING`，是因为 DSView 会自动隐藏标题包含 `warning`（不区分大小写）或 `bit` 的注解行，完整拼写 `ERROR/WARNING` 会使该列从协议结果表中消失。
 - 波形区显示单行 `eSPI_Bus bits` 彩色字段块（命令、地址、数据、CRC、TAR、响应、STS、事件等）。
-- **解码结果搜索（DSView 1.3.2 的行为）**：协议表底部的 `查找` 框只搜索当前“过滤列”，不会跨列搜索。过滤列默认为第一列 `eSPI: OpCode/Response`；单击表格中任意其他列的单元格后，过滤列会静默切换为该列（例如点击 `Details` / `STS` / `Memo` 列后再搜索 `GET_FLASH_C` 会得到 0 条匹配）。正确用法：先单击目标列中的任意单元格，再单击 `查找` 输入内容并按 Enter 提交，然后点击输入框两侧的 `<` / `>` 按钮执行搜索和跳转（仅按 Enter 只会把匹配数显示为 `...`，不会立即执行搜索）。`eSPI_Bus bits` 是仅波形显示行，不参与表格搜索，因此波形上的红色 `ERR:...` 标签无法在表格中直接搜到，应改搜对应列的表格文本（如 `Memo` 列的 `Flash payload invalid` 或 `After TAR`）。跨列/全表搜索需要修改 DSView 本身。
+- **解码结果搜索（DSView 1.3.2 的行为）**：协议表底部的 `查找` 框只搜索当前“过滤列”，不会跨列搜索。过滤列默认为第一列 `eSPI: OpCode/Response`；单击表格中任意其他列的单元格后，过滤列会静默切换为该列（例如点击 `Details` / `STS` / `ERROR/WARING` 列后再搜索 `GET_FLASH_C` 会得到 0 条匹配）。正确用法：先单击目标列中的任意单元格，再单击 `查找` 输入内容并按 Enter 提交，然后点击输入框两侧的 `<` / `>` 按钮执行搜索和跳转（仅按 Enter 只会把匹配数显示为 `...`，不会立即执行搜索）。`eSPI_Bus bits` 是仅波形显示行，不参与表格搜索，因此波形上的红色 `ERR:...` 标签无法在表格中直接搜到，应改搜对应列的表格文本（如 `ERROR/WARING` 列的 `Flash payload invalid` 或 `After TAR`）。跨列/全表搜索需要修改 DSView 本身。
 
 ### 解码器选项
 
-- 注解行共 7 个：`OpCode/Response`、`Details`、`Data`、`STS`、`CRC`、`Memo`、`eSPI_Bus bits`，加上最上方整个解码器的显示开关，共 8 个眼睛开关。
+- 注解行共 7 个：`OpCode/Response`、`Details`、`Data`、`STS`、`CRC`、`ERROR/WARING`、`eSPI_Bus bits`，加上最上方整个解码器的显示开关，共 8 个眼睛开关。
 - 第一个眼睛开关是整个解码器在波形区的显示开关，标签为 `eSPI`（解码器 `name = 'eSPI'`，同时用于在解码器列表中显示和搜索）。
 - 信号通道选择和参数设置位于这些开关之后。
 - `eSPI_Bus bits` 标题含 `bit`，DSView 默认将其仅作为波形显示行，不加入协议结果表列。
@@ -72,7 +72,7 @@
 - `auto` I/O 模式跟踪（`SET_CONFIGURATION` 偏移 `008h` 的 `I/O Mode Select[27:26]`）。
 - CS# 帧边界、Command Phase、TAR、Response Phase。
 - WAIT_STATE（可连续多个，不参与响应 CRC）。
-- CRC-8 校验（多项式 `07h`、初值 `00h`、MSB 先）；命令和响应的 CRC 均计算并检查，不匹配在 `Memo` 告警。
+- CRC-8 校验（多项式 `07h`、初值 `00h`、MSB 先）；命令和响应的 CRC 均计算并检查，不匹配在 `ERROR/WARING` 列告警。
 - 响应码：`ACCEPT(8)`、`DEFER(1)`、`NON_FATAL_ERROR(2)`、`FATAL_ERROR(3)`、`WAIT_STATE(F)`、`NO_RESPONSE(FF)`。
 - Response Modifier（`RSP[7:6]`）和 RSV（`RSP[5:4]`）解析；GET_STATUS + ACCEPT 时支持追加的 Peripheral Completion / Virtual Wire / Flash Completion。
 - Status（STS）16 位字段：解析并显示 BIT0–BIT9、BIT12、BIT13 共 12 个有效位；BIT10/11/14/15 保留位检查告警。
@@ -175,9 +175,9 @@
 - **仅修改解码器，不修改 DSView**。
 - 单帧解析失败（未知命令/未知 Cycle Type/响应不完整等）会显示错误并停止当前 CS# 帧解析，后续 CS# 帧会继续解析。
 - 仅有 CS# 拉低而没有 CLK 的脉冲按杂波处理，不生成 `ALERT(IO1)` / `ALERT#` / `RESET#` 事件行；整个解码过程只显示一条 Warning，后续同类脉冲不再重复提示。
-- 若 `GET_FLASH_C` 响应负载不符合 Flash Completion 数据帧格式，但 TAR、Response、STS、CRC 本身完整有效，则不中止整帧解析：仍正常解析 Response、STS 和 CRC，并在 `Memo` 中显示格式错误说明及 TAR 之后的原始字节（如 `Flash payload invalid (...); After TAR: 08 00 00 00 0F 03 85`）；同时波形区 `eSPI_Bus bits` 行在对应 payload 位置用红色块标注 `ERR:Flash payload size invalid`。
-- OOB Channel 负载无法解析时同样在波形区对应 payload 位置显示红色错误块：未知 OOB Cycle Type 显示 `ERR:OOB cycle type invalid`；OOB Length 超出帧、OOB 数据不足 SMBus 头或 SMBus ByteCount 数据截断时显示 `ERR:OOB payload size invalid`。其中 `GET_OOB` 响应负载格式无效时仍继续解析 Response、STS 和 CRC，并在 `Memo` 中保留 TAR 之后的原始字节。
-- 其他响应负载字段无法解析时同样只标记出错字段/负载区域并继续解析 TAR、Response、STS、CRC：`ERR:PC cycle type invalid`、`ERR:PC payload size invalid`、`ERR:VW payload size invalid`、`ERR:Flash cycle type invalid`、`ERR:Config payload size invalid`、`ERR:Short payload size invalid`、`ERR:opcode invalid`；`Memo` 保留错误原因及 TAR 之后的原始字节。响应尾部的 STS/CRC 字段缺失或截断时同样只标记缺失字段（`ERR:STS missing` / `ERR:CRC missing`），保留已解析的 TAR、Response、payload 以及完整的 STS，不再用通用 `Frame error` 覆盖整段。
+- 若 `GET_FLASH_C` 响应负载不符合 Flash Completion 数据帧格式，但 TAR、Response、STS、CRC 本身完整有效，则不中止整帧解析：仍正常解析 Response、STS 和 CRC，并在 `ERROR/WARING` 列显示格式错误说明及 TAR 之后的原始字节（如 `Flash payload invalid (...); After TAR: 08 00 00 00 0F 03 85`）；同时波形区 `eSPI_Bus bits` 行在对应 payload 位置用红色块标注 `ERR:Flash payload size invalid`。
+- OOB Channel 负载无法解析时同样在波形区对应 payload 位置显示红色错误块：未知 OOB Cycle Type 显示 `ERR:OOB cycle type invalid`；OOB Length 超出帧、OOB 数据不足 SMBus 头或 SMBus ByteCount 数据截断时显示 `ERR:OOB payload size invalid`。其中 `GET_OOB` 响应负载格式无效时仍继续解析 Response、STS 和 CRC，并在 `ERROR/WARING` 列保留 TAR 之后的原始字节。
+- 其他响应负载字段无法解析时同样只标记出错字段/负载区域并继续解析 TAR、Response、STS、CRC：`ERR:PC cycle type invalid`、`ERR:PC payload size invalid`、`ERR:VW payload size invalid`、`ERR:Flash cycle type invalid`、`ERR:Config payload size invalid`、`ERR:Short payload size invalid`、`ERR:opcode invalid`；`ERROR/WARING` 列保留错误原因及 TAR 之后的原始字节。响应尾部的 STS/CRC 字段缺失或截断时同样只标记缺失字段（`ERR:STS missing` / `ERR:CRC missing`），保留已解析的 TAR、Response、payload 以及完整的 STS，不再用通用 `Frame error` 覆盖整段。
 - Quad I/O 模式必须绑定 `IO[2]`、`IO[3]` 通道，否则解码器无法启动。
 - 以下内容仅做原始显示或未解析：
   - 保留/未定义 Opcode、Short 命令保留长度编码 `C1C0=10b`：告警并停止当前帧。
