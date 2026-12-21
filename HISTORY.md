@@ -30,6 +30,25 @@
 - `GET_OOB` 响应负载格式无效时继续解析 `Response`、`STS`、`CRC`，并在 `Memo` 保留 TAR 之后的原始字节。
 - README 同步说明，并新增本 `HISTORY.md`。
 
+### 通用响应错误容错与尾部/Opcode 错误标记
+
+- 统一捕获所有已接受响应的 payload 解析异常（不再只限于 Flash/OOB）：PC、Virtual Wire、Flash、OOB、Config、Short 等字段格式或长度错误时不再中止整帧解析，保留并继续解析前面的 TAR、Response 以及帧尾的 STS、CRC；只在波形区 `eSPI_Bus bits` 行对应出错字段或负载位置显示红色错误块，并在 `Memo` 记录错误原因与 TAR 之后的原始字节（`<Kind> payload invalid (...); After TAR: ...`）。
+- 波形红色错误标签细化如下：
+  - PC：`ERR:PC cycle type invalid`、`ERR:PC payload size invalid`；
+  - Virtual Wire：`ERR:VW payload size invalid`（读取 Count 后先校验剩余时钟是否满足 `(2*n+3)` 字节，其中包含 2 字节 STS 和 1 字节 CRC，避免把 STS/CRC 误当作 VW 数据）；
+  - Flash：`ERR:Flash cycle type invalid`、`ERR:Flash payload size invalid`；
+  - OOB：`ERR:OOB cycle type invalid`、`ERR:OOB payload size invalid`；
+  - 其他：`ERR:Config payload size invalid`、`ERR:Short payload size invalid`、`ERR:opcode invalid`。
+- PC/Flash 未知 Cycle Type 不再只告警并中止：Cycle Type 原始值保留在协议表，未知 Cycle Type 字段本身标红，后续 Response、STS、CRC 仍按帧尾解析。
+- 响应尾部字段缺失或截断不再用通用 `Frame error` 覆盖整段：STS 不完整时标记 `ERR:STS missing`；CRC 不完整时保留 TAR、Response、payload 及已完整解析的 STS，只标记 `ERR:CRC missing`。
+- 未知命令 Opcode 只把 Opcode 字节标红为 `ERR:opcode invalid` 并记录告警，不再绘制覆盖整帧的通用 `Frame error`。
+- 使用日志 `S3-E2510-SAF-PowerOnFail-006-261221-103957.dsl` 及合成用例回归：完整帧不再出现通用 `Frame error`，异常帧仍展示 TAR、Response、STS、CRC；日志 006 中 Flash Write（地址 `0x0043A006`，LEN=12）及最后异常 `GET_FLASH_C`（`After TAR: 08 00 00 00 0F 03 85`）均正常显示。
+- README 同步说明。
+
+### 文档补充：解码结果搜索说明（DSView 1.3.2 行为）
+
+- 说明协议表底部 `查找` 框只搜索当前过滤列（默认为 `OpCode/Response`，单击其他列单元格后会切换为该列），需单击 `<` / `>` 才执行搜索；仅波形显示的 `eSPI_Bus bits` 行（如红色 `ERR:...` 标签）不参与表格搜索。该限制属于 DSView 自身，解码器无法修改；已在 `README.md` 记录用法与替代搜索关键字。
+
 ### 兼容性说明
 
 - 仅修改 eSPI 解码器及文档，未修改 DSView 程序（`DSView.exe` 保持原版）。
