@@ -236,43 +236,68 @@ VW_SYSTEM_EVENTS = {
     7: ('HOST_RST_WARN', 'SMIOUT#', 'NMIOUT#', 'RSV'),
 }
 
+# Long system-event signal names are shortened only in the table cell so
+# the line fits one row; waveform labels keep the full spec names.
+VW_SYSTEM_EVENT_TABLE = {
+    'TARGET_BOOT_LOAD_DONE': 'TGT_BOOT_DONE',
+    'TARGET_BOOT_LOAD_STATUS': 'TGT_BOOT_STAT',
+    'ERROR_NONFATAL': 'ERR_NONFATAL',
+}
+
 LTR_SCALES = {0: 1, 1: 32, 2: 1024, 3: 32768, 4: 1048576, 5: 33554432}
 
-IOR_MODE_SELECT = {0: 'Single I/O', 1: 'Dual I/O', 2: 'Quad I/O', 3: 'Reserved'}
-IOR_MODE_SUPPORT = {0: 'Single I/O', 1: 'Single and Dual I/O',
-                    2: 'Single and Quad I/O', 3: 'Single, Dual and Quad I/O'}
+IOR_MODE_SELECT = {0: 'Single', 1: 'Dual', 2: 'Quad', 3: 'Rsvd'}
+IOR_MODE_SUPPORT = {0: 'Single', 1: 'S/D', 2: 'S/Q', 3: 'S/D/Q'}
 FREQ_NAMES = {0: '20MHz', 1: '25MHz', 2: '33MHz', 3: '50MHz', 4: '66MHz'}
-MPS_NAMES = {1: '64 bytes', 2: '128 bytes', 3: '256 bytes'}
-MRRS_NAMES = {1: '64 bytes', 2: '128 bytes', 3: '256 bytes', 4: '512 bytes',
-              5: '1024 bytes', 6: '2048 bytes', 7: '4096 bytes'}
-FLASH_SHARING_CAP = {0: 'Controller Attached only', 1: 'Controller Attached only',
-                     2: 'Target Attached only', 3: 'Controller and Target Attached'}
+MPS_NAMES = {1: '64B', 2: '128B', 3: '256B'}
+MRRS_NAMES = {1: '64B', 2: '128B', 3: '256B', 4: '512B',
+              5: '1KB', 6: '2KB', 7: '4KB'}
+FLASH_SHARING_CAP = {0: 'CtrlAtt', 1: 'CtrlAtt', 2: 'TgtAtt',
+                     3: 'Ctrl+Tgt'}
+# Short register tags shown next to the config address in Details.
+CONFIG_REG_SHORT = {
+    0x004: 'DeviceID',
+    0x008: 'General',
+    0x010: 'Ch0 PC',
+    0x020: 'Ch1 VW',
+    0x030: 'Ch2 OOB',
+    0x040: 'Ch3 Flash',
+    0x044: 'Ch3 Cap2',
+    0x048: 'Ch3 Cap3',
+    0x04C: 'Ch3 Cap4',
+}
 
 
 def _freq(v):
-    return FREQ_NAMES.get(v, 'Reserved')
+    return FREQ_NAMES.get(v, 'Rsvd')
 
 
 def _mps(v):
-    return MPS_NAMES.get(v, 'Reserved')
+    return MPS_NAMES.get(v, 'Rsvd')
 
 
 def _mrrs(v):
-    return MRRS_NAMES.get(v, 'Reserved')
+    return MRRS_NAMES.get(v, 'Rsvd')
+
+
+def _config_reg_suffix(addr):
+    name = CONFIG_REG_SHORT.get(addr & 0x0FFC)
+    return (' (%s)' % name) if name else ''
 
 
 def decode_config_reg(addr, value):
-    """Decode eSPI target configuration registers; one attribute per line."""
+    """Decode eSPI target configuration registers; one compact line per field.
+
+    Tables are compact so each line fits the 200 px DSView column width
+    without wrapping (which would make rows taller and show fewer rows).
+    """
     off = addr & 0x0FFC
     v = value & 0xFFFFFFFF
     lines = []
 
-    def size_txt(s):
-        return s.replace(' bytes', 'B')
-
     if off == 0x004:
-        lines.append('DeviceID: VersionID(BIT7:0)=0x%02X' % (v & 0xFF))
-        lines.append('DeviceID: RSV(BIT31:8)=0x%06X' % ((v >> 8) & 0xFFFFFF))
+        lines.append('VersionID(BIT7:0)=0x%02X' % (v & 0xFF))
+        lines.append('RSV(BIT31:8)=0x%06X' % ((v >> 8) & 0xFFFFFF))
 
     elif off == 0x008:
         am = (v >> 28) & 1
@@ -283,108 +308,97 @@ def decode_config_reg(addr, value):
         mf = (v >> 16) & 7
         mw = (v >> 12) & 0xF
         ch = v & 0xFF
-        lines.append('General: CRC_ChkEn(BIT31)=%d' % ((v >> 31) & 1))
-        lines.append('General: RespModEn(BIT30)=%d' % ((v >> 30) & 1))
-        lines.append('General: RTC_BMC(BIT29)=%d' % ((v >> 29) & 1))
-        lines.append('General: AlertMode(BIT28)=%s(%d)'
-                     % ('Alert#pin' if am else 'I/O[1]pin', am))
-        lines.append('General: IOMode(BIT27:26)=%s(%d)'
-                     % (IOR_MODE_SELECT[ms].replace(' I/O', ''), ms))
-        lines.append('General: IOSupport(BIT25:24)=%s(%d)'
-                     % (IOR_MODE_SUPPORT[msup].replace(' I/O', ''), msup))
-        lines.append('Alert/Freq: OD_AlertSel(BIT23)=%d(%s)'
-                     % (od, 'open-drain' if od else 'driven'))
-        lines.append('Alert/Freq: OpFreq(BIT22:20)=%s(%d)' % (_freq(of), of))
-        lines.append('Alert/Freq: OD_AlertSup(BIT19)=%d' % ((v >> 19) & 1))
-        lines.append('Alert/Freq: MaxFreq(BIT18:16)=%s(%d)' % (_freq(mf), mf))
-        lines.append('General: WAIT_Max(BIT15:12)=%d' % (16 if mw == 0 else mw))
+        lines.append('CRC_ChkEn(BIT31)=%d' % ((v >> 31) & 1))
+        lines.append('RespModEn(BIT30)=%d' % ((v >> 30) & 1))
+        lines.append('RTC_BMC(BIT29)=%d' % ((v >> 29) & 1))
+        lines.append('AlertMode(BIT28)=%s'
+                     % ('Alert#pin' if am else 'I/O[1]pin'))
+        lines.append('IOMode(BIT27:26)=%s' % IOR_MODE_SELECT[ms])
+        lines.append('IOSupport(BIT25:24)=%s' % IOR_MODE_SUPPORT[msup])
+        lines.append('OD_AlertSel(BIT23)=%d(%s)'
+                     % (od, 'OD' if od else 'driven'))
+        lines.append('OpFreq(BIT22:20)=%s' % _freq(of))
+        lines.append('OD_AlertSup(BIT19)=%d' % ((v >> 19) & 1))
+        lines.append('MaxFreq(BIT18:16)=%s' % _freq(mf))
+        lines.append('WAIT_Max(BIT15:12)=%d' % (16 if mw == 0 else mw))
         lines.append('Channels: PC(BIT0)=%d' % ((ch >> 0) & 1))
         lines.append('Channels: VW(BIT1)=%d' % ((ch >> 1) & 1))
         lines.append('Channels: OOB(BIT2)=%d' % ((ch >> 2) & 1))
         lines.append('Channels: Flash(BIT3)=%d' % ((ch >> 3) & 1))
         lines.append('Channels: RSV(BIT7:4)=0x%X' % ((ch >> 4) & 0xF))
-        lines.append('General: RSV(BIT11:8)=0x%X' % ((v >> 8) & 0xF))
+        lines.append('RSV(BIT11:8)=0x%X' % ((v >> 8) & 0xF))
 
     elif off == 0x010:
-        lines.append('Ch0 PC: MaxReadReq(BIT14:12)=%s(%d)'
-                     % (size_txt(_mrrs((v >> 12) & 7)), (v >> 12) & 7))
-        lines.append('Ch0 PC: MaxPayloadSel(BIT10:8)=%s(%d)'
-                     % (size_txt(_mps((v >> 8) & 7)), (v >> 8) & 7))
-        lines.append('Ch0 PC: MaxPayloadSup(BIT6:4)=%s(%d)'
-                     % (size_txt(_mps((v >> 4) & 7)), (v >> 4) & 7))
-        lines.append('Ch0 PC: BusMaster(BIT2)=%d' % ((v >> 2) & 1))
-        lines.append('Ch0 PC: Ready(BIT1)=%d' % ((v >> 1) & 1))
-        lines.append('Ch0 PC: Enable(BIT0)=%d' % (v & 1))
+        lines.append('MaxRdReq(BIT14:12)=%s' % _mrrs((v >> 12) & 7))
+        lines.append('MaxPldSel(BIT10:8)=%s' % _mps((v >> 8) & 7))
+        lines.append('MaxPldSup(BIT6:4)=%s' % _mps((v >> 4) & 7))
+        lines.append('BusMaster(BIT2)=%d' % ((v >> 2) & 1))
+        lines.append('Ready(BIT1)=%d' % ((v >> 1) & 1))
+        lines.append('Enable(BIT0)=%d' % (v & 1))
 
     elif off == 0x020:
         om = (v >> 16) & 0x3F
         ms = (v >> 8) & 0x3F
-        lines.append('Ch1 VW: OpMaxCount(BIT21:16)=%d(groups=%d)' % (om, om + 1))
-        lines.append('Ch1 VW: MaxCountSup(BIT13:8)=%d(groups=%d)' % (ms, ms + 1))
-        lines.append('Ch1 VW: Ready(BIT1)=%d' % ((v >> 1) & 1))
-        lines.append('Ch1 VW: Enable(BIT0)=%d' % (v & 1))
+        lines.append('OpMaxCount(BIT21:16)=%d' % om)
+        lines.append('MaxCountSup(BIT13:8)=%d' % ms)
+        lines.append('Ready(BIT1)=%d' % ((v >> 1) & 1))
+        lines.append('Enable(BIT0)=%d' % (v & 1))
 
     elif off == 0x030:
-        lines.append('Ch2 OOB: MaxPayloadSel(BIT10:8)=%s(%d)'
-                     % (size_txt(_mps((v >> 8) & 7)), (v >> 8) & 7))
-        lines.append('Ch2 OOB: MaxPayloadSup(BIT6:4)=%s(%d)'
-                     % (size_txt(_mps((v >> 4) & 7)), (v >> 4) & 7))
-        lines.append('Ch2 OOB: Ready(BIT1)=%d' % ((v >> 1) & 1))
-        lines.append('Ch2 OOB: Enable(BIT0)=%d' % (v & 1))
+        lines.append('MaxPldSel(BIT10:8)=%s' % _mps((v >> 8) & 7))
+        lines.append('MaxPldSup(BIT6:4)=%s' % _mps((v >> 4) & 7))
+        lines.append('Ready(BIT1)=%d' % ((v >> 1) & 1))
+        lines.append('Enable(BIT0)=%d' % (v & 1))
 
     elif off == 0x040:
         fsc = (v >> 16) & 3
-        share = {0: 'ControllerAttached', 1: 'ControllerAttached',
-                 2: 'TargetAttached', 3: 'Controller+Target'}[fsc]
         fm = (v >> 11) & 1
         es = (v >> 2) & 7
-        es_names = {0: 'Reserved', 1: '4KB', 2: '64KB',
-                    3: '4KB&64KB', 4: '128KB', 5: '256KB'}
-        lines.append('Ch3 Flash: RPMC_Op1(BIT31:24)=0x%02X' % ((v >> 24) & 0xFF))
-        lines.append('Ch3 Flash: RPMC_Cnt(BIT23:20)=%d' % (((v >> 20) & 0xF) + 1))
-        lines.append('Ch3 Flash: SharingCap(BIT17:16)=%s(%d)' % (share, fsc))
-        lines.append('Ch3 Flash: MaxReadReq(BIT14:12)=%s(%d)'
-                     % (size_txt(_mrrs((v >> 12) & 7)), (v >> 12) & 7))
-        lines.append('Ch3 Flash: SharingMode(BIT11)=%s(%d)'
-                     % ('TargetAttached' if fm else 'ControllerAttached', fm))
-        lines.append('Ch3 Flash: MaxPayloadSel(BIT10:8)=%s(%d)'
-                     % (size_txt(_mps((v >> 8) & 7)), (v >> 8) & 7))
-        lines.append('Ch3 Flash: MaxPayloadSup(BIT7:5)=%s(%d)'
-                     % (size_txt(_mps((v >> 5) & 7)), (v >> 5) & 7))
-        lines.append('Ch3 Flash: EraseBlockSize(BIT4:2)=%s(%d)'
-                     % (es_names.get(es, 'Reserved'), es))
-        lines.append('Ch3 Flash: Ready(BIT1)=%d' % ((v >> 1) & 1))
-        lines.append('Ch3 Flash: Enable(BIT0)=%d' % (v & 1))
+        es_names = {0: 'Rsvd', 1: '4K', 2: '64K',
+                    3: '4K&64K', 4: '128K', 5: '256K'}
+        lines.append('RPMC_Op1(BIT31:24)=0x%02X' % ((v >> 24) & 0xFF))
+        lines.append('RPMC_Cnt(BIT23:20)=%d' % (((v >> 20) & 0xF) + 1))
+        lines.append('ShareCap(BIT17:16)=%s' % FLASH_SHARING_CAP[fsc])
+        lines.append('MaxRdReq(BIT14:12)=%s' % _mrrs((v >> 12) & 7))
+        lines.append('ShareMode(BIT11)=%s'
+                     % ('TgtAtt' if fm else 'CtrlAtt'))
+        lines.append('MaxPldSel(BIT10:8)=%s' % _mps((v >> 8) & 7))
+        lines.append('MaxPldSup(BIT7:5)=%s' % _mps((v >> 5) & 7))
+        lines.append('EraseBlkSz(BIT4:2)=%s' % es_names.get(es, 'Rsvd'))
+        lines.append('Ready(BIT1)=%d' % ((v >> 1) & 1))
+        lines.append('Enable(BIT0)=%d' % (v & 1))
 
     elif off == 0x044:
         ebs = (v >> 8) & 0xFF
         names = []
         if ebs & 0x04:
-            names.append('4KB')
+            names.append('4K')
         if ebs & 0x20:
-            names.append('32KB')
+            names.append('32K')
         if ebs & 0x40:
-            names.append('64KB')
+            names.append('64K')
         if ebs & 0x80:
-            names.append('128KB')
+            names.append('128K')
+        if len(names) == 4:
+            names = ['all']
         r = v & 7
         rname = {0: '64B', 1: '64B', 2: '128B', 3: '256B',
-                 4: '512B', 5: '1024B', 6: '2048B', 7: '4096B'}[r]
-        lines.append('Ch3 Cap2: RPMC_Devices(BIT23:22)=%d' % (((v >> 22) & 3) + 1))
-        lines.append('Ch3 Cap2: RPMC_Counters(BIT21:16)=%d' % ((v >> 16) & 0x3F))
-        lines.append('Ch3 Cap2: EraseBlocks(BIT15:8)=0x%02X[%s]'
+                 4: '512B', 5: '1KB', 6: '2KB', 7: '4KB'}[r]
+        lines.append('RPMC_Devices(BIT23:22)=%d' % (((v >> 22) & 3) + 1))
+        lines.append('RPMC_Cnts(BIT21:16)=%d' % ((v >> 16) & 0x3F))
+        lines.append('EraseBlks(BIT15:8)=0x%02X[%s]'
                      % (ebs, ','.join(names) if names else 'none'))
-        lines.append('Ch3 Cap2: MaxReadReq(BIT2:0)=%s(%d)' % (rname, r))
+        lines.append('MaxRdReq(BIT2:0)=%s' % rname)
 
     elif off == 0x048:
-        lines.append('Ch3 Cap3: Dev2 RPMC_Op1(BIT31:24)=0x%02X' % ((v >> 24) & 0xFF))
-        lines.append('Ch3 Cap3: Dev2 RPMC_Cnt(BIT23:20)=%d' % (((v >> 20) & 0xF) + 1))
+        lines.append('D2 RPMC_Op1(BIT31:24)=%02X' % ((v >> 24) & 0xFF))
+        lines.append('D2 RPMC_Cnt(BIT23:20)=%d' % (((v >> 20) & 0xF) + 1))
 
     elif off == 0x04C:
-        lines.append('Ch3 Cap4: Dev4 RPMC_Op1(BIT31:24)=0x%02X' % ((v >> 24) & 0xFF))
-        lines.append('Ch3 Cap4: Dev4 RPMC_Cnt(BIT23:20)=%d' % (((v >> 20) & 0xF) + 1))
-        lines.append('Ch3 Cap4: Dev3 RPMC_Op1(BIT15:8)=0x%02X' % ((v >> 8) & 0xFF))
-        lines.append('Ch3 Cap4: Dev3 RPMC_Cnt(BIT7:4)=%d' % (((v >> 4) & 0xF) + 1))
+        lines.append('D4 RPMC_Op1(BIT31:24)=%02X' % ((v >> 24) & 0xFF))
+        lines.append('D4 RPMC_Cnt(BIT23:20)=%d' % (((v >> 20) & 0xF) + 1))
+        lines.append('D3 RPMC_Op1(BIT15:8)=%02X' % ((v >> 8) & 0xFF))
+        lines.append('D3 RPMC_Cnt(BIT7:4)=%d' % (((v >> 4) & 0xF) + 1))
 
     else:
         lines.append('Register 0x%03X=0x%08X' % (off, v))
@@ -604,6 +618,9 @@ class Decoder(srd.Decoder):
         self._cmd_emitted = False
         self._rsp_started = False
         self._rsp_emitted = False
+        # Suppress repeated "CS# low without CLK" noise warnings: emit one
+        # warning row per decode run instead of one per glitch pulse.
+        self._no_clk_warned = False
 
     def start(self):
         self.out_ann = self.register(srd.OUTPUT_ANN)
@@ -669,7 +686,7 @@ class Decoder(srd.Decoder):
     def _pad_table_text(self, text):
         return '  ' + text + '  '
 
-    def _put_col(self, cell, default_cls, prefix=''):
+    def _put_col(self, cell, default_cls, prefix='', pad=True):
         if cell is None or cell[0] in (None, ''):
             self.put(0, 0, self.out_ann, [default_cls, ['']])
             return
@@ -680,12 +697,12 @@ class Decoder(srd.Decoder):
             ss = 0
         if es is None or es < ss:
             es = ss
+        if pad:
+            text = self._pad_table_text(text)
         self.put(ss, es, self.out_ann,
-                 [cls, [prefix + self._pad_table_text(text)]])
+                 [cls, [prefix + text]])
 
     def _collect_detail_items(self, cells):
-        op_cell = cells.get(COL_OPCODE)
-        has_op = op_cell is not None and op_cell[0] not in (None, '')
         detail_items = []
 
         def add_detail(cell, prefix=''):
@@ -701,7 +718,7 @@ class Decoder(srd.Decoder):
                     detail_items.append((prefix + line, ss, es))
 
         add_detail(cells.get(COL_INFO))
-        add_detail(cells.get(COL_CYCTYPE), 'CycleType=' if has_op else '')
+        add_detail(cells.get(COL_CYCTYPE))
         add_detail(cells.get(COL_TAG), 'Tag=')
         add_detail(cells.get(COL_LEN), 'LEN=')
         add_detail(cells.get(COL_ADDRESS), 'Address=')
@@ -735,7 +752,8 @@ class Decoder(srd.Decoder):
         if not data_vals:
             return None
         rng = self._data_range_label(0, len(data_vals) - 1)
-        return ('%s: %s' % (rng, ' '.join(data_vals)), None, data_ss, data_es)
+        # No space after ':' so an 8-byte line fits the 200 px column.
+        return ('%s:%s' % (rng, ' '.join(data_vals)), None, data_ss, data_es)
 
     def _main_sts_cell(self, cells):
         sts_cell = cells.get(COL_STS)
@@ -763,7 +781,9 @@ class Decoder(srd.Decoder):
                      [ANN_CYCTYPE, [self._pad_table_text(text)]])
         else:
             self.put(0, 0, self.out_ann, [ANN_CYCTYPE, ['']])
-        self._put_col(data_cell, ANN_DATA_COL)
+        # Data cells are not outer-padded: an 8-byte row already reaches the
+        # 200 px column limit, and extra spaces would wrap it to two lines.
+        self._put_col(data_cell, ANN_DATA_COL, pad=False)
         self._put_col(sts_cell, ANN_STS_COL)
         self._put_col(crc_cell, ANN_CRC_OK)
         self._put_col(memo_cell, ANN_MEMO)
@@ -1019,10 +1039,11 @@ class Decoder(srd.Decoder):
         self.wave_put(W_HEADER, b1[3], b2[4], cands)
         return tag, raw_len, len_bytes
 
-    def emit_address(self, bs, value, nbits):
+    def emit_address(self, bs, value, nbits, suffix=''):
         digits = nbits // 4
         self.tset(self._active_cells, COL_ADDRESS,
-                  '%0*X' % (digits, value), bs[0][3], bs[-1][4], ANN_ADDRESS)
+                  '%0*X%s' % (digits, value, suffix),
+                  bs[0][3], bs[-1][4], ANN_ADDRESS)
         for b in bs:
             self.wave_put(W_ADDR, b[3], b[4],
                           ['ADDR(%02X)' % b[0], 'A(%02X)' % b[0]])
@@ -1036,8 +1057,8 @@ class Decoder(srd.Decoder):
             first = start + off
             last = first + len(chunk) - 1
             rng = '[%d]' % first if first == last else '[%d..%d]' % (first, last)
-            lines.append('%s%s = %s' % (label, rng,
-                                        ' '.join('%02X' % v for v in chunk)))
+            lines.append('%s%s=%s' % (label, rng,
+                                      ' '.join('%02X' % v for v in chunk)))
         return lines
 
     def data_cell_lines(self, bs, start=0):
@@ -1049,7 +1070,7 @@ class Decoder(srd.Decoder):
             first = start + off
             last = first + len(chunk) - 1
             rng = self._data_range_label(first, last)
-            lines.append('%s: %s' % (rng, ' '.join('%02X' % v for v in chunk)))
+            lines.append('%s:%s' % (rng, ' '.join('%02X' % v for v in chunk)))
         return lines
 
     def place_table_data(self, bs, cells=None):
@@ -1226,8 +1247,12 @@ class Decoder(srd.Decoder):
                                          'eSPI RESET# is low during frame')
 
         if not clocks:
-            self.emit_standalone_warning(cs_start, cs_end,
-                                         'CS# frame without clock edges')
+            if not self._no_clk_warned:
+                self._no_clk_warned = True
+                self.emit_standalone_warning(
+                    cs_start, cs_end,
+                    'CS# low without CLK (ignored as noise; '
+                    'further occurrences suppressed)')
             return
 
         mode = self.cur_mode
@@ -1347,7 +1372,7 @@ class Decoder(srd.Decoder):
         self.tset(self._cmd_cells, COL_CYCTYPE, 'In-band RESET (0xFF)',
                   ob[3], clocks[-1][0] + 1, ANN_CYCTYPE)
         self.add_detail_line('RESET: HoldClocks=%d' % remaining)
-        self.add_detail_line('RESET: ExpectedHoldClocks=16 (I/O high)')
+        self.add_detail_line('RESET: ExpectedHold=16')
 
     # --------------------------------------------------------- command payload
     def parse_command_payload(self, opcode, rd, crc_list, txn):
@@ -1364,12 +1389,14 @@ class Decoder(srd.Decoder):
             b1 = self.rb(rd, crc_list)
             addr = (b0[0] << 8) | b1[0]
             txn['cfg_addr'] = addr
-            self.emit_address([b0, b1], addr, 16)
+            self.emit_address([b0, b1], addr, 16,
+                              _config_reg_suffix(addr))
         elif opcode == 0x22:  # SET_CONFIGURATION
             b0 = self.rb(rd, crc_list)
             b1 = self.rb(rd, crc_list)
             addr = (b0[0] << 8) | b1[0]
-            self.emit_address([b0, b1], addr, 16)
+            self.emit_address([b0, b1], addr, 16,
+                              _config_reg_suffix(addr))
             data = self.read_data(rd, 4, crc_list, table=True, wave=True)
             dvals = [x[0] for x in data]
             data_val = dvals[0] | (dvals[1] << 8) | (dvals[2] << 16) | (dvals[3] << 24)
@@ -1516,8 +1543,15 @@ class Decoder(srd.Decoder):
             2: 'Virtual Wire packet appended',
             3: 'Flash completion appended',
         }
+        # Compact table wording that fits one Details line.
+        mod_table = {
+            0: 'No append',
+            1: 'PC completion',
+            2: 'VW packet',
+            3: 'Flash Cmpl',
+        }
         if code == 0x08 and opcode == 0x25:
-            mod_txt = mod_names[mod]
+            mod_txt = mod_table[mod]
         elif mod == 0:
             mod_txt = 'No append'
         else:
@@ -1635,9 +1669,11 @@ class Decoder(srd.Decoder):
         ct = ct_b[0]
         prefix = (chan_label + ' ') if chan_label else ''
         if ct == 0x06:
+            no_data_name = (prefix + 'CmplNoD(06)') if chan_label else \
+                'Completion w/o Data(06)'
             self.emit_cycle_type(
                 ct_b,
-                prefix + 'Completion w/o Data(06)',
+                no_data_name,
                 ['Successful Completion w/o Data (0x06)', 'CMPL_ND(06)', 'CMPL(06)'])
             self.tset(self._active_cells, COL_SC, 'ONLY', ct_b[3], ct_b[4], ANN_SC)
             tag, raw_len, _ = self.parse_header_tl(rd, crc_list, zero_4096=False)
@@ -1653,7 +1689,7 @@ class Decoder(srd.Decoder):
             if ct & 1:
                 self.emit_cycle_type(
                     ct_b,
-                    prefix + 'Completion With Data (%s)(%02X)' % (pname.title(), ct),
+                    prefix + 'CmplD(%s)(%02X)' % (pname, ct),
                     ['%sCompletion With Data (%s) (0x%02X)' % (prefix, pname.title(), ct),
                      'CMPL_%s(%02X)' % (pname[0], ct), 'CMPL(%02X)' % ct])
                 tag, raw_len, len_bytes = self.parse_header_tl(rd, crc_list, zero_4096=True)
@@ -1661,7 +1697,7 @@ class Decoder(srd.Decoder):
             else:
                 self.emit_cycle_type(
                     ct_b,
-                    prefix + 'Unsuccessful Completion (%s)(%02X)' % (pname.title(), ct),
+                    prefix + 'Unsucc(%s)(%02X)' % (pname, ct),
                     ['%sUnsuccessful Completion (%s) (0x%02X)' % (prefix, pname.title(), ct),
                      'UNSUCC_%s(%02X)' % (pname[0], ct), 'UNSUCC(%02X)' % ct])
                 tag, raw_len, _ = self.parse_header_tl(rd, crc_list, zero_4096=False)
@@ -1728,7 +1764,7 @@ class Decoder(srd.Decoder):
                                  % (routing, 'Local' if routing == 0 else 'Reserved'))
             self.add_detail_line('Message: Code=0x%02X(%s)'
                                  % (mc[0], 'LTR' if mc[0] == 0x01 else 'Reserved'))
-            self.add_detail_line('Message: Specific=%s'
+            self.add_detail_line('Message: Spec=%s'
                                  % ' '.join('%02X' % b[0] for b in spec))
             # Emit message-specific waveform blocks and decoded fields before
             # any data payload.
@@ -1744,11 +1780,18 @@ class Decoder(srd.Decoder):
                     if rq:
                         lat = '%dns (%d x %dns)' % (
                             lv * LTR_SCALES[ls], lv, LTR_SCALES[ls])
+                        lat_table = '%dns' % (lv * LTR_SCALES[ls])
                     else:
                         lat = None
+                        lat_table = None
                 else:
                     scale_txt = 'Reserved'
-                    lat = 'reserved scale %d' % ls if rq else None
+                    if rq:
+                        lat = 'reserved scale %d' % ls
+                        lat_table = 'Rsvd(LS=%d)' % ls
+                    else:
+                        lat = None
+                        lat_table = None
                 if rq:
                     full = 'LTR Message: RQ=1 LS=%d LV=%d latency=%s' % (ls, lv, lat)
                 else:
@@ -1763,7 +1806,7 @@ class Decoder(srd.Decoder):
                 self.add_detail_line('LTR: LS=%d(%s)' % (ls, scale_txt))
                 self.add_detail_line('LTR: LV=%d' % lv)
                 self.add_detail_line('LTR: Latency=%s'
-                                     % (lat if rq else 'N/A(RQ=0)'))
+                                     % (lat_table if rq else 'N/A(RQ=0)'))
                 self.add_detail_line('LTR: RSV_Bytes=%02X %02X'
                                      % (svals[2], svals[3]))
                 if rsv or svals[2] or svals[3]:
@@ -1787,7 +1830,7 @@ class Decoder(srd.Decoder):
             self.parse_completion(rd, crc_list, ct_b, '')
             return
 
-        self.emit_cycle_type(ct_b, 'Unknown Cycle Type(%02X)' % ct,
+        self.emit_cycle_type(ct_b, 'Unknown PC Cycle(%02X)' % ct,
                              ['Unknown/Reserved Cycle Type (0x%02X)' % ct,
                               'UNK(%02X)' % ct, '?(%02X)' % ct])
         self.warn(ct_b[3], ct_b[4],
@@ -1798,14 +1841,14 @@ class Decoder(srd.Decoder):
     def parse_oob_packet(self, rd, crc_list, ct_b):
         ct = ct_b[0]
         if ct != 0x21:
-            self.emit_cycle_type(ct_b, 'Unknown OOB Cycle Type(%02X)' % ct,
+            self.emit_cycle_type(ct_b, 'Unknown OOB Cycle(%02X)' % ct,
                                  ['Unknown OOB Cycle Type (0x%02X)' % ct,
                                   'UNK(%02X)' % ct, '?(%02X)' % ct])
             self.warn(ct_b[3], ct_b[4],
                       'Unknown OOB channel cycle type 0x%02X (expected 0x21)' % ct)
             raise ParseError('unknown OOB cycle type 0x%02X' % ct)
 
-        self.emit_cycle_type(ct_b, 'OOB (Tunneled SMBus) Message(21)',
+        self.emit_cycle_type(ct_b, 'OOB (Tunneled SMBus)(21)',
                              ['OOB (Tunneled SMBus) Message (0x21)', 'OOB(21)', 'OOB'])
         tag, raw_len, len_bytes = self.parse_header_tl(rd, crc_list, zero_4096=True)
         data = self.read_data(rd, len_bytes, crc_list, table=False, wave=False)
@@ -1858,10 +1901,11 @@ class Decoder(srd.Decoder):
             self.add_detail_line('SMBus: Addr7=0x%02X' % smbus_addr)
             self.add_detail_line('SMBus: R/W#=%d (%s)'
                                  % (rw, 'Read' if rw else 'Write'))
-            self.add_detail_line('SMBus: Cmd=0x%02X(%s)' % (cmd, cmd_txt))
+            cmd_table = 'MCTP' if cmd == 0x0F else 'Generic'
+            self.add_detail_line('SMBus: Cmd=0x%02X(%s)' % (cmd, cmd_table))
             self.add_detail_line('SMBus: ByteCount=%d' % count)
             self.add_detail_line('SMBus: PEC=%s' % pec_txt)
-            for line in self.data_chunk_lines(payload, 0, 'SMBus Data'):
+            for line in self.data_chunk_lines(payload, 0, 'SMB Data'):
                 self.add_detail_line(line)
 
             idx = 3
@@ -1913,10 +1957,10 @@ class Decoder(srd.Decoder):
                 self.read_data(rd, len_bytes, crc_list, table=True, wave=True)
             elif is_erase:
                 code = raw_len & 0x07
-                self.add_detail_line('Flash Erase: SizeCode=%d' % code)
-                self.add_detail_line('Flash Erase: Target=%s'
+                self.add_detail_line('Erase: SizeCode=%d' % code)
+                self.add_detail_line('Erase: Target=%s'
                                      % FLASH_ERASE_TARGET_ATTACHED.get(code, 'Reserved'))
-                self.add_detail_line('Flash Erase: Controller=%s'
+                self.add_detail_line('Erase: Controller=%s'
                                      % FLASH_ERASE_CONTROLLER_ATTACHED.get(code, 'Reserved'))
             return
 
@@ -1944,7 +1988,7 @@ class Decoder(srd.Decoder):
             self.parse_completion(rd, crc_list, ct_b, 'Flash')
             return
 
-        self.emit_cycle_type(ct_b, 'Unknown Flash Cycle Type(%02X)' % ct,
+        self.emit_cycle_type(ct_b, 'Unknown Flash Cycle(%02X)' % ct,
                              ['Unknown Flash Cycle Type (0x%02X)' % ct,
                               'UNK(%02X)' % ct, '?(%02X)' % ct])
         self.warn(ct_b[3], ct_b[4],
@@ -1954,6 +1998,8 @@ class Decoder(srd.Decoder):
     # --------------------------------------------------- Virtual Wire channel
     def vw_group_texts(self, idx, dat):
         pfx = 'VW[%d]' % idx
+        # Compact prefix for Details lines (no brackets) to stay single-line.
+        spfx = 'VW%d' % idx
         if idx in (0, 1):
             irq = idx * 128 + (dat & 0x7F)
             lvl = (dat >> 7) & 0x01
@@ -1961,10 +2007,10 @@ class Decoder(srd.Decoder):
             full = ('VW[%d] Interrupt: IRQ%d %s (level=%d, data=0x%02X)'
                     % (idx, irq, 'assert' if lvl else 'deassert', lvl, dat))
             lines = [
-                '%s Interrupt: IRQ=%d' % (pfx, irq),
-                '%s Interrupt: Level=%d (%s)'
-                % (pfx, lvl, 'assert' if lvl else 'deassert'),
-                '%s Interrupt: Data=0x%02X' % (pfx, dat),
+                '%s Int: IRQ=%d' % (spfx, irq),
+                '%s Int: Level=%d(%s)'
+                % (spfx, lvl, 'assert' if lvl else 'deassert'),
+                '%s Int: Data=0x%02X' % (spfx, dat),
             ]
             return title, full, lines
 
@@ -1974,14 +2020,16 @@ class Decoder(srd.Decoder):
             level = dat & 0x0F
             parts = []
             lines = [
-                '%s System Event: Valid=0x%X' % (pfx, valid),
-                '%s System Event: Level=0x%X' % (pfx, level),
+                '%s SE: Valid=0x%X' % (spfx, valid),
+                '%s SE: Level=0x%X' % (spfx, level),
             ]
             for b in range(4):
                 if valid & (1 << b):
                     val = (level >> b) & 0x01
-                    parts.append('%s=%d' % (names[b], val))
-                    lines.append('%s System Event: %s=%d' % (pfx, names[b], val))
+                    sig = names[b]
+                    parts.append('%s=%d' % (sig, val))
+                    lines.append('%s SE: %s=%d'
+                                 % (spfx, VW_SYSTEM_EVENT_TABLE.get(sig, sig), val))
             if not parts:
                 parts.append('no valid bits')
             title = 'VW[%d] System Event' % idx
@@ -1992,24 +2040,24 @@ class Decoder(srd.Decoder):
         if 8 <= idx <= 63:
             title = pfx + ' Reserved'
             full = 'VW[%d] Reserved: 0x%02X' % (idx, dat)
-            return title, full, ['%s Reserved: Data=0x%02X' % (pfx, dat)]
+            return title, full, ['%s Rsvd: Data=0x%02X' % (spfx, dat)]
         if 64 <= idx <= 127:
             title = pfx + ' Platform-specific'
             full = 'VW[%d] Platform-specific: 0x%02X' % (idx, dat)
-            return title, full, ['%s Platform-specific: Data=0x%02X' % (pfx, dat)]
+            return title, full, ['%s Platform: Data=0x%02X' % (spfx, dat)]
         valid = (dat >> 4) & 0x0F
         level = dat & 0x0F
         parts = []
         title = 'VW[%d] GPIO Expander' % idx
         lines = [
-            '%s GPIO Expander: Valid=0x%X' % (pfx, valid),
-            '%s GPIO Expander: Level=0x%X' % (pfx, level),
+            '%s GPIO: Valid=0x%X' % (spfx, valid),
+            '%s GPIO: Level=0x%X' % (spfx, level),
         ]
         for b in range(4):
             if valid & (1 << b):
                 val = (level >> b) & 0x01
                 parts.append('GPIO%d=%d' % (b, val))
-                lines.append('%s GPIO Expander: GPIO%d=%d' % (pfx, b, val))
+                lines.append('%s GPIO: GPIO%d=%d' % (spfx, b, val))
         if not parts:
             parts.append('no valid bits')
         full = '%s: %s (valid=0x%X level=0x%X)' % (title, ' '.join(parts), valid, level)

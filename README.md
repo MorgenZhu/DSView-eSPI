@@ -49,7 +49,7 @@
 
 - 协议列表列：`eSPI: OpCode/Response | eSPI: Details | eSPI: Data | eSPI: STS | eSPI: CRC | eSPI: Memo`（DSView 会固定加上 `<解码器 name>: ` 前缀）
 - `Details` 每个属性单独占一行，寄存器字段名后带 `(BITx)` / `(BITx:y)` 位域标注。
-- `Data` 显示全部原始字节，每行最多 8 字节：`00~07: ...`、`08~15: ...`、`16~23: ...` 等。
+- `Data` 显示全部原始字节，每行最多 8 字节：`00~07:AA BB ...`、`08~15:...`、`16~23:...` 等（冒号后不留空格以适配列宽，保证 8 字节单行显示）。
 - `STS` 响应主行显示 `0xXXXX`，从下一行起逐位显示 12 个有效状态位（BIT10/11/14/15 为保留位不显示，置位时在 `Memo` 告警）。
 - `CRC` 列只显示当前命令或响应的 CRC 十六进制值（如 `3F`、`A7`）；不匹配时在 `Memo` 告警。
 - `Memo` 显示告警和备注。
@@ -164,10 +164,15 @@
 
 其他保留区间（`000h–003h`、`00Ch–00Fh`、`014h–01Fh`、`024h–02Fh`、`034h–03Fh`、`050h–7FFh`）和平台自定义区间（`800h–FFFh`）仅显示 `Register 0xNNN=0xXXXXXXXX` 原始值，不做字段解析。
 
+> 为适配 DSView 协议表最多 200 px 的列宽并避免自动换行（使每行保持单行、同屏显示更多行），表格文本采用紧凑显示：寄存器名显示在 `Address=... (General)` 等中，`MaxReadReq` / `MaxPayloadSel` / `MaxPayloadSup` 显示为 `MaxRdReq` / `MaxPldSel` / `MaxPldSup`，`SharingCap` / `SharingMode` 显示为 `ShareCap` / `ShareMode`，`EraseBlockSize` / `EraseBlocks` 显示为 `EraseBlkSz` / `EraseBlks`，`RPMC_Counters` 显示为 `RPMC_Cnts`，`Dev2/Dev3/Dev4` 显示为 `D2/D3/D4`；带名称的枚举只显示可读名称（`OpMaxCount` / `MaxCountSup` 显示原始 Count 值，group 数 = Count + 1），原始字节仍完整显示在 `Data` 列。Virtual Wire System Event 长信号名在表格中缩写为 `TGT_BOOT_DONE` / `TGT_BOOT_STAT` / `ERR_NONFATAL`。
+>
+> DSView 的协议表最小行高由 DSView 字体/样式决定，解码器无法修改；紧凑格式用于避免文字自动换行造成行高增加。如需进一步降低行高，可在 DSView 设置中调小字号。
+
 ## 注意事项
 
 - **仅修改解码器，不修改 DSView**。
 - 单帧解析失败（未知命令/未知 Cycle Type/响应不完整等）会显示错误并停止当前 CS# 帧解析，后续 CS# 帧会继续解析。
+- 仅有 CS# 拉低而没有 CLK 的脉冲按杂波处理，整个解码过程只显示一条 Warning，后续同类脉冲不再重复提示。
 - Quad I/O 模式必须绑定 `IO[2]`、`IO[3]` 通道，否则解码器无法启动。
 - 以下内容仅做原始显示或未解析：
   - 保留/未定义 Opcode、Short 命令保留长度编码 `C1C0=10b`：告警并停止当前帧。
