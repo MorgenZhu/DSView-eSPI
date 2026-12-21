@@ -7,6 +7,7 @@
 - `__init__.py`：DSView 解码器模块入口（`from .pd import Decoder`）。
 - `pd.py`：解码器实现（`api_version = 3`，兼容 DSView 内置 Python 3.6）。
 - `README.md`：本说明。
+- `HISTORY.md`：`V1.0` 之后的变更历史记录。
 
 ## 兼容的 DSView 版本
 
@@ -173,6 +174,8 @@
 - **仅修改解码器，不修改 DSView**。
 - 单帧解析失败（未知命令/未知 Cycle Type/响应不完整等）会显示错误并停止当前 CS# 帧解析，后续 CS# 帧会继续解析。
 - 仅有 CS# 拉低而没有 CLK 的脉冲按杂波处理，不生成 `ALERT(IO1)` / `ALERT#` / `RESET#` 事件行；整个解码过程只显示一条 Warning，后续同类脉冲不再重复提示。
+- 若 `GET_FLASH_C` 响应负载不符合 Flash Completion 数据帧格式，但 TAR、Response、STS、CRC 本身完整有效，则不中止整帧解析：仍正常解析 Response、STS 和 CRC，并在 `Memo` 中显示格式错误说明及 TAR 之后的原始字节（如 `Flash payload invalid (...); After TAR: 08 00 00 00 0F 03 85`）；同时波形区 `eSPI_Bus bits` 行在对应 payload 位置用红色块标注 `ERR:Flash payload size invalid`。
+- OOB Channel 负载无法解析时同样在波形区对应 payload 位置显示红色错误块：未知 OOB Cycle Type 显示 `ERR:OOB cycle type invalid`；OOB Length 超出帧、OOB 数据不足 SMBus 头或 SMBus ByteCount 数据截断时显示 `ERR:OOB payload size invalid`。其中 `GET_OOB` 响应负载格式无效时仍继续解析 Response、STS 和 CRC，并在 `Memo` 中保留 TAR 之后的原始字节。
 - Quad I/O 模式必须绑定 `IO[2]`、`IO[3]` 通道，否则解码器无法启动。
 - 以下内容仅做原始显示或未解析：
   - 保留/未定义 Opcode、Short 命令保留长度编码 `C1C0=10b`：告警并停止当前帧。

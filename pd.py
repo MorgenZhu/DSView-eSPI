@@ -29,6 +29,35 @@ class ParseError(Exception):
     pass
 
 
+class PayloadFormatError(ParseError):
+    """Valid transport frame, but the channel payload cannot be decoded."""
+
+    def __init__(self, message, kind='Payload',
+                 wave_label='ERR:Payload invalid',
+                 mark_pos=None, mark_end_pos=None):
+        ParseError.__init__(self, message)
+        self.kind = kind
+        self.wave_label = wave_label
+        self.mark_pos = mark_pos
+        self.mark_end_pos = mark_end_pos
+
+
+class FlashFormatError(PayloadFormatError):
+    def __init__(self, message, mark_pos=None):
+        PayloadFormatError.__init__(
+            self, message, kind='Flash',
+            wave_label='ERR:Flash payload size invalid',
+            mark_pos=mark_pos)
+
+
+class OobFormatError(PayloadFormatError):
+    def __init__(self, message, wave_label='ERR:OOB payload invalid',
+                 mark_pos=None, mark_end_pos=None):
+        PayloadFormatError.__init__(
+            self, message, kind='OOB', wave_label=wave_label,
+            mark_pos=mark_pos, mark_end_pos=mark_end_pos)
+
+
 # ---------------------------------------------------------------- annotations
 # Table column classes (indices 0..19)
 ANN_OPCODE = 0
@@ -413,6 +442,7 @@ class BitReader(object):
         self.clocks = clocks
         self.mode = mode
         self.phase = phase
+        self.start = start
         self.pos = start
         self.end = len(clocks) if end is None else end
 
@@ -1039,6 +1069,27 @@ class Decoder(srd.Decoder):
         self.wave_put(W_HEADER, b1[3], b2[4], cands)
         return tag, raw_len, len_bytes
 
+    def _wave_error_texts(self, label):
+        """Candidate labels for a red waveform error block."""
+        if label == 'ERR:Flash payload size invalid':
+            return [label, 'ERR:Flash payload', 'ERR:FLASH', 'ERR']
+        if label.startswith('ERR:OOB'):
+            short = label.rsplit(' ', 1)[0]
+            return [label, short, 'ERR:OOB', 'ERR']
+        short = label.rsplit(' ', 1)[0]
+        return [label, short, 'ERR']
+
+    def _raw_phase_bytes(self, rd, start, end):
+        """Decode response-phase clock slots into raw byte values."""
+        tmp = BitReader(rd.clocks, rd.mode, 'rsp', start=start, end=end)
+        vals = []
+        while tmp.remaining() >= tmp.clocks_per_byte():
+            item = tmp.read_byte()
+            if item is None:
+                break
+            vals.append(item[0])
+        return vals
+
     def emit_address(self, bs, value, nbits, suffix=''):
         digits = nbits // 4
         self.tset(self._active_cells, COL_ADDRESS,
@@ -1353,7 +1404,18 @@ class Decoder(srd.Decoder):
                 self.finish_rsp_row()
             else:
                 self._detail_rows.append({COL_MEMO: ('Warning: ' + msg, ANN_WARN)})
-            if ss is not None:
+            if isinstance(exc, PayloadFormatError) and exc.mark_pos is not None:
+                p0 = exc.mark_pos
+                if 0 <= p0 < len(clocks):
+                    err_ss = clocks[p0][0]
+                    p1 = exc.mark_end_pos
+                    if p1 is not None and p0 <= p1 < len(clocks):
+                        err_es = clocks[p1][0]
+                    else:
+                        err_es = clocks[-1][0] + 1
+                    self.wave_put(W_CRC_ERR, err_ss, err_es,
+                                  self._wave_error_texts(exc.wave_label))
+            elif ss is not None:
                 self.wave_put(W_CRC_ERR, ss, clocks[-1][0] + 1, ['Frame error', 'ERR'])
             self.finish_details()
 
@@ -1588,7 +1650,36 @@ class Decoder(srd.Decoder):
 
         rsp_crc_bytes = [val]
         if accepted:
-            self.parse_response_payload(opcode, mod, txn, rd, rsp_crc_bytes)
+            try:
+                self.parse_response_payload(opcode, mod, txn, rd, rsp_crc_bytes)
+            except PayloadFormatError as exc:
+                # The eSPI transport frame itself (command, TAR, response,
+                # STS and CRC) is valid, but the channel payload does not
+                # match its packet format. Parse STS/CRC from the frame tail
+                # instead of aborting the whole frame, mark the unparsed
+                # payload in red, and record raw bytes after TAR in Memo.
+                cpb = rd.clocks_per_byte()
+                raw_from_resp = self._raw_phase_bytes(rd, b[1], rd.end)
+                raw_after_tar = self._raw_phase_bytes(rd, rd.start, rd.end)
+                if len(raw_from_resp) < 4 or rd.end - 3 * cpb < b[1]:
+                    raise ParseError(str(exc))
+                rsp_crc_bytes[:] = raw_from_resp[:-3]
+                rd.pos = rd.end - 3 * cpb
+                payload_start = b[1] + cpb
+                sts_start = rd.end - 3 * cpb
+                mark_pos = exc.mark_pos
+                if mark_pos is None or mark_pos < payload_start \
+                        or mark_pos >= sts_start:
+                    mark_pos = payload_start
+                if sts_start > mark_pos:
+                    pay_ss = rd.clocks[mark_pos][0]
+                    pay_es = rd.clocks[sts_start][0]
+                    self.wave_put(W_CRC_ERR, pay_ss, pay_es,
+                                  self._wave_error_texts(exc.wave_label))
+                self.add_note(
+                    '%s payload invalid (%s); After TAR: %s'
+                    % (exc.kind, exc,
+                       ' '.join('%02X' % v for v in raw_after_tar)))
 
         sb0 = self.rb(rd, rsp_crc_bytes)
         sb1 = self.rb(rd, rsp_crc_bytes)
@@ -1636,7 +1727,8 @@ class Decoder(srd.Decoder):
         elif opcode == 0x07:  # GET_OOB
             self.parse_packet(rd, crc_list, 'oob')
         elif opcode in (0x09, 0x0A, 0x0B):
-            self.parse_packet(rd, crc_list, 'flash')
+            self.parse_packet(rd, crc_list, 'flash',
+                              expect_completion=(opcode == 0x0B))
         elif opcode == 0x21:  # GET_CONFIGURATION: 1 DW of data
             data = self.read_data(rd, 4, crc_list, table=True, wave=True)
             dvals = [x[0] for x in data]
@@ -1651,7 +1743,8 @@ class Decoder(srd.Decoder):
             elif mod == 2:
                 self.parse_vw_packet(rd, crc_list)
             elif mod == 3:
-                self.parse_packet(rd, crc_list, 'flash')
+                self.parse_packet(rd, crc_list, 'flash',
+                                  expect_completion=True)
         elif 0x40 <= opcode <= 0x4F:
             kind = txn.get('short_kind')
             n = txn.get('short_len', 0)
@@ -1659,12 +1752,13 @@ class Decoder(srd.Decoder):
                 self.read_data(rd, n, crc_list, table=True, wave=True)
 
     # -------------------------------------------------------- packet dispatch
-    def parse_packet(self, rd, crc_list, channel):
+    def parse_packet(self, rd, crc_list, channel, expect_completion=False):
         ct_b = self.rb(rd, crc_list)
         if channel == 'pc':
             self.parse_pc_packet(rd, crc_list, ct_b)
         elif channel == 'flash':
-            self.parse_flash_packet(rd, crc_list, ct_b)
+            self.parse_flash_packet(rd, crc_list, ct_b,
+                                    expect_completion=expect_completion)
         else:
             self.parse_oob_packet(rd, crc_list, ct_b)
 
@@ -1844,17 +1938,34 @@ class Decoder(srd.Decoder):
     def parse_oob_packet(self, rd, crc_list, ct_b):
         ct = ct_b[0]
         if ct != 0x21:
-            self.emit_cycle_type(ct_b, 'Unknown OOB Cycle(%02X)' % ct,
-                                 ['Unknown OOB Cycle Type (0x%02X)' % ct,
-                                  'UNK(%02X)' % ct, '?(%02X)' % ct])
-            self.warn(ct_b[3], ct_b[4],
-                      'Unknown OOB channel cycle type 0x%02X (expected 0x21)' % ct)
-            raise ParseError('unknown OOB cycle type 0x%02X' % ct)
+            self.tset(self._active_cells, COL_CYCTYPE,
+                      'Unknown OOB Cycle(%02X)' % ct,
+                      ct_b[3], ct_b[4], ANN_CYCTYPE)
+            raise OobFormatError(
+                'unknown OOB cycle type 0x%02X (expected 0x21)' % ct,
+                wave_label='ERR:OOB cycle type invalid',
+                mark_pos=ct_b[1],
+                mark_end_pos=ct_b[1] + rd.clocks_per_byte())
 
         self.emit_cycle_type(ct_b, 'OOB (Tunneled SMBus)(21)',
                              ['OOB (Tunneled SMBus) Message (0x21)', 'OOB(21)', 'OOB'])
-        tag, raw_len, len_bytes = self.parse_header_tl(rd, crc_list, zero_4096=True)
-        data = self.read_data(rd, len_bytes, crc_list, table=False, wave=False)
+        try:
+            tag, raw_len, len_bytes = self.parse_header_tl(
+                rd, crc_list, zero_4096=True)
+        except ParseError as exc:
+            raise OobFormatError(
+                'OOB header truncated (%s)' % exc,
+                wave_label='ERR:OOB payload size invalid',
+                mark_pos=ct_b[1])
+        data_start_pos = rd.pos
+        try:
+            data = self.read_data(rd, len_bytes, crc_list,
+                                  table=False, wave=False)
+        except ParseError:
+            raise OobFormatError(
+                'OOB Length=%d bytes do not fit in frame' % len_bytes,
+                wave_label='ERR:OOB payload size invalid',
+                mark_pos=data_start_pos)
         dvals = [x[0] for x in data]
         pkt_es = self.pkt_end(rd)
         self.place_table_data(data)
@@ -1913,10 +2024,23 @@ class Decoder(srd.Decoder):
 
             idx = 3
             payload_end = 3 + len(payload)
-            while idx < payload_end:
-                self.wave_put(W_DATA, data[idx][3], data[idx][4],
-                              ['Data(%02X)' % data[idx][0], 'D(%02X)' % data[idx][0], 'D'])
-                idx += 1
+            if len(payload) < count:
+                if payload:
+                    self.wave_put(
+                        W_CRC_ERR, data[3][3],
+                        data[3 + len(payload) - 1][4],
+                        self._wave_error_texts('ERR:OOB payload size invalid'))
+                else:
+                    self.wave_put(
+                        W_CRC_ERR, data[2][3], data[2][4],
+                        self._wave_error_texts('ERR:OOB payload size invalid'))
+                idx = payload_end
+            else:
+                while idx < payload_end:
+                    self.wave_put(W_DATA, data[idx][3], data[idx][4],
+                                  ['Data(%02X)' % data[idx][0],
+                                   'D(%02X)' % data[idx][0], 'D'])
+                    idx += 1
             if pec is not None and idx < len(data):
                 self.wave_put(W_HEADER, data[idx][3], data[idx][4],
                               ['SMBus PEC: 0x%02X' % pec, 'PEC(%02X)' % pec, 'PEC'])
@@ -1929,13 +2053,20 @@ class Decoder(srd.Decoder):
             self.warn(ct_b[3], pkt_es,
                       'OOB packet too short for SMBus block write header (Length=%d)'
                       % len(dvals))
-            for b in data:
-                self.wave_put(W_DATA, b[3], b[4],
-                              ['Data(%02X)' % b[0], 'D(%02X)' % b[0], 'D'])
+            if data:
+                self.wave_put(
+                    W_CRC_ERR, data[0][3], data[-1][4],
+                    self._wave_error_texts('ERR:OOB payload size invalid'))
 
     # --------------------------------------------------------- Flash channel
-    def parse_flash_packet(self, rd, crc_list, ct_b):
+    def parse_flash_packet(self, rd, crc_list, ct_b, expect_completion=False):
         ct = ct_b[0]
+
+        if expect_completion:
+            if not (ct == 0x06 or (ct & 0xF8) == 0x08):
+                raise FlashFormatError(
+                    '0x%02X is not a Flash Completion cycle type' % ct,
+                    ct_b[1])
 
         if ct in (0x00, 0x01, 0x02):
             if ct == 0x00:
