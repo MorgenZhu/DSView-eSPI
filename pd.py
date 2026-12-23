@@ -239,8 +239,9 @@ STATUS_BIT_NAMES = {
 }
 
 # Reserved STS bits 10, 11, 14 and 15 are not displayed in the table;
-# they are still checked and reported in Memo if set.
-STATUS_DISPLAY_BITS = (0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 12, 13)
+# they are still checked and reported in Memo if set. Displayed from
+# highest bit to lowest bit (MSB -> LSB), matching the register fields.
+STATUS_DISPLAY_BITS = (13, 12, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0)
 
 STATUS_RESERVED_MASK = 0xCC00
 
@@ -328,8 +329,8 @@ def decode_config_reg(addr, value):
     lines = []
 
     if off == 0x004:
-        lines.append('VersionID(BIT7:0)=0x%02X' % (v & 0xFF))
         lines.append('RSV(BIT31:8)=0x%06X' % ((v >> 8) & 0xFFFFFF))
+        lines.append('VersionID(BIT7:0)=0x%02X' % (v & 0xFF))
 
     elif off == 0x008:
         am = (v >> 28) & 1
@@ -340,49 +341,49 @@ def decode_config_reg(addr, value):
         mf = (v >> 16) & 7
         mw = (v >> 12) & 0xF
         ch = v & 0xFF
-        # Fields are listed in ascending bit order (LSB first), matching the
-        # STS bit-row order shown in the STS column.
-        lines.append('Channels: PC(BIT0)=%d' % ((ch >> 0) & 1))
-        lines.append('Channels: VW(BIT1)=%d' % ((ch >> 1) & 1))
-        lines.append('Channels: OOB(BIT2)=%d' % ((ch >> 2) & 1))
-        lines.append('Channels: Flash(BIT3)=%d' % ((ch >> 3) & 1))
-        lines.append('Channels: RSV(BIT7:4)=0x%X' % ((ch >> 4) & 0xF))
-        lines.append('RSV(BIT11:8)=0x%X' % ((v >> 8) & 0xF))
-        lines.append('WAIT_Max(BIT15:12)=%d' % (16 if mw == 0 else mw))
-        lines.append('MaxFreq(BIT18:16)=%s' % _freq(mf))
-        lines.append('OD_AlertSup(BIT19)=%d' % ((v >> 19) & 1))
-        lines.append('OpFreq(BIT22:20)=%s' % _freq(of))
-        lines.append('OD_AlertSel(BIT23)=%d(%s)'
-                     % (od, 'OD' if od else 'driven'))
-        lines.append('IOSupport(BIT25:24)=%s' % IOR_MODE_SUPPORT[msup])
-        lines.append('IOMode(BIT27:26)=%s' % IOR_MODE_SELECT[ms])
+        # Fields are listed from highest bit to lowest bit (MSB -> LSB),
+        # matching the STS bit-row order shown in the STS column.
+        lines.append('CRC_ChkEn(BIT31)=%d' % ((v >> 31) & 1))
+        lines.append('RespModEn(BIT30)=%d' % ((v >> 30) & 1))
+        lines.append('RTC_BMC(BIT29)=%d' % ((v >> 29) & 1))
         lines.append('AlertMode(BIT28)=%s'
                      % ('Alert#pin' if am else 'I/O[1]pin'))
-        lines.append('RTC_BMC(BIT29)=%d' % ((v >> 29) & 1))
-        lines.append('RespModEn(BIT30)=%d' % ((v >> 30) & 1))
-        lines.append('CRC_ChkEn(BIT31)=%d' % ((v >> 31) & 1))
+        lines.append('IOMode(BIT27:26)=%s' % IOR_MODE_SELECT[ms])
+        lines.append('IOSupport(BIT25:24)=%s' % IOR_MODE_SUPPORT[msup])
+        lines.append('OD_AlertSel(BIT23)=%d(%s)'
+                     % (od, 'OD' if od else 'driven'))
+        lines.append('OpFreq(BIT22:20)=%s' % _freq(of))
+        lines.append('OD_AlertSup(BIT19)=%d' % ((v >> 19) & 1))
+        lines.append('MaxFreq(BIT18:16)=%s' % _freq(mf))
+        lines.append('WAIT_Max(BIT15:12)=%d' % (16 if mw == 0 else mw))
+        lines.append('RSV(BIT11:8)=0x%X' % ((v >> 8) & 0xF))
+        lines.append('Channels: RSV(BIT7:4)=0x%X' % ((ch >> 4) & 0xF))
+        lines.append('Channels: Flash(BIT3)=%d' % ((ch >> 3) & 1))
+        lines.append('Channels: OOB(BIT2)=%d' % ((ch >> 2) & 1))
+        lines.append('Channels: VW(BIT1)=%d' % ((ch >> 1) & 1))
+        lines.append('Channels: PC(BIT0)=%d' % ((ch >> 0) & 1))
 
     elif off == 0x010:
-        lines.append('Enable(BIT0)=%d' % (v & 1))
-        lines.append('Ready(BIT1)=%d' % ((v >> 1) & 1))
-        lines.append('BusMaster(BIT2)=%d' % ((v >> 2) & 1))
-        lines.append('MaxPldSup(BIT6:4)=%s' % _mps((v >> 4) & 7))
-        lines.append('MaxPldSel(BIT10:8)=%s' % _mps((v >> 8) & 7))
         lines.append('MaxRdReq(BIT14:12)=%s' % _mrrs((v >> 12) & 7))
+        lines.append('MaxPldSel(BIT10:8)=%s' % _mps((v >> 8) & 7))
+        lines.append('MaxPldSup(BIT6:4)=%s' % _mps((v >> 4) & 7))
+        lines.append('BusMaster(BIT2)=%d' % ((v >> 2) & 1))
+        lines.append('Ready(BIT1)=%d' % ((v >> 1) & 1))
+        lines.append('Enable(BIT0)=%d' % (v & 1))
 
     elif off == 0x020:
         om = (v >> 16) & 0x3F
         ms = (v >> 8) & 0x3F
-        lines.append('Enable(BIT0)=%d' % (v & 1))
-        lines.append('Ready(BIT1)=%d' % ((v >> 1) & 1))
-        lines.append('MaxCountSup(BIT13:8)=%d' % ms)
         lines.append('OpMaxCount(BIT21:16)=%d' % om)
+        lines.append('MaxCountSup(BIT13:8)=%d' % ms)
+        lines.append('Ready(BIT1)=%d' % ((v >> 1) & 1))
+        lines.append('Enable(BIT0)=%d' % (v & 1))
 
     elif off == 0x030:
-        lines.append('Enable(BIT0)=%d' % (v & 1))
-        lines.append('Ready(BIT1)=%d' % ((v >> 1) & 1))
-        lines.append('MaxPldSup(BIT6:4)=%s' % _mps((v >> 4) & 7))
         lines.append('MaxPldSel(BIT10:8)=%s' % _mps((v >> 8) & 7))
+        lines.append('MaxPldSup(BIT6:4)=%s' % _mps((v >> 4) & 7))
+        lines.append('Ready(BIT1)=%d' % ((v >> 1) & 1))
+        lines.append('Enable(BIT0)=%d' % (v & 1))
 
     elif off == 0x040:
         fsc = (v >> 16) & 3
@@ -390,17 +391,17 @@ def decode_config_reg(addr, value):
         es = (v >> 2) & 7
         es_names = {0: 'Rsvd', 1: '4K', 2: '64K',
                     3: '4K&64K', 4: '128K', 5: '256K'}
-        lines.append('Enable(BIT0)=%d' % (v & 1))
-        lines.append('Ready(BIT1)=%d' % ((v >> 1) & 1))
-        lines.append('EraseBlkSz(BIT4:2)=%s' % es_names.get(es, 'Rsvd'))
-        lines.append('MaxPldSup(BIT7:5)=%s' % _mps((v >> 5) & 7))
-        lines.append('MaxPldSel(BIT10:8)=%s' % _mps((v >> 8) & 7))
+        lines.append('RPMC_Op1(BIT31:24)=0x%02X' % ((v >> 24) & 0xFF))
+        lines.append('RPMC_Cnt(BIT23:20)=%d' % (((v >> 20) & 0xF) + 1))
+        lines.append('ShareCap(BIT17:16)=%s' % FLASH_SHARING_CAP[fsc])
+        lines.append('MaxRdReq(BIT14:12)=%s' % _mrrs((v >> 12) & 7))
         lines.append('ShareMode(BIT11)=%s'
                      % ('TgtAtt' if fm else 'CtrlAtt'))
-        lines.append('MaxRdReq(BIT14:12)=%s' % _mrrs((v >> 12) & 7))
-        lines.append('ShareCap(BIT17:16)=%s' % FLASH_SHARING_CAP[fsc])
-        lines.append('RPMC_Cnt(BIT23:20)=%d' % (((v >> 20) & 0xF) + 1))
-        lines.append('RPMC_Op1(BIT31:24)=0x%02X' % ((v >> 24) & 0xFF))
+        lines.append('MaxPldSel(BIT10:8)=%s' % _mps((v >> 8) & 7))
+        lines.append('MaxPldSup(BIT7:5)=%s' % _mps((v >> 5) & 7))
+        lines.append('EraseBlkSz(BIT4:2)=%s' % es_names.get(es, 'Rsvd'))
+        lines.append('Ready(BIT1)=%d' % ((v >> 1) & 1))
+        lines.append('Enable(BIT0)=%d' % (v & 1))
 
     elif off == 0x044:
         ebs = (v >> 8) & 0xFF
@@ -418,21 +419,21 @@ def decode_config_reg(addr, value):
         r = v & 7
         rname = {0: '64B', 1: '64B', 2: '128B', 3: '256B',
                  4: '512B', 5: '1KB', 6: '2KB', 7: '4KB'}[r]
-        lines.append('MaxRdReq(BIT2:0)=%s' % rname)
+        lines.append('RPMC_Devices(BIT23:22)=%d' % (((v >> 22) & 3) + 1))
+        lines.append('RPMC_Cnts(BIT21:16)=%d' % ((v >> 16) & 0x3F))
         lines.append('EraseBlks(BIT15:8)=0x%02X[%s]'
                      % (ebs, ','.join(names) if names else 'none'))
-        lines.append('RPMC_Cnts(BIT21:16)=%d' % ((v >> 16) & 0x3F))
-        lines.append('RPMC_Devices(BIT23:22)=%d' % (((v >> 22) & 3) + 1))
+        lines.append('MaxRdReq(BIT2:0)=%s' % rname)
 
     elif off == 0x048:
-        lines.append('D2 RPMC_Cnt(BIT23:20)=%d' % (((v >> 20) & 0xF) + 1))
         lines.append('D2 RPMC_Op1(BIT31:24)=%02X' % ((v >> 24) & 0xFF))
+        lines.append('D2 RPMC_Cnt(BIT23:20)=%d' % (((v >> 20) & 0xF) + 1))
 
     elif off == 0x04C:
-        lines.append('D3 RPMC_Cnt(BIT7:4)=%d' % (((v >> 4) & 0xF) + 1))
-        lines.append('D3 RPMC_Op1(BIT15:8)=%02X' % ((v >> 8) & 0xFF))
-        lines.append('D4 RPMC_Cnt(BIT23:20)=%d' % (((v >> 20) & 0xF) + 1))
         lines.append('D4 RPMC_Op1(BIT31:24)=%02X' % ((v >> 24) & 0xFF))
+        lines.append('D4 RPMC_Cnt(BIT23:20)=%d' % (((v >> 20) & 0xF) + 1))
+        lines.append('D3 RPMC_Op1(BIT15:8)=%02X' % ((v >> 8) & 0xFF))
+        lines.append('D3 RPMC_Cnt(BIT7:4)=%d' % (((v >> 4) & 0xF) + 1))
 
     else:
         lines.append('Register 0x%03X=0x%08X' % (off, v))

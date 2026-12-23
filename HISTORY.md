@@ -4,6 +4,11 @@
 
 ## 2026-12-23
 
+### Details 寄存器字段与 STS 位行改为从高到低显示
+
+- 将 `Details` 中 9 个配置寄存器的字段显示顺序改为按 bit 序号从高到低（MSB → LSB），例如 `008h` 从 `CRC_ChkEn(BIT31)` 到 `Channels: PC(BIT0)`；同时将 `STS` 列的 12 个有效位行改为 `STS[13]`、`STS[12]`、`STS[9]` … `STS[0]` 从高到低显示（仍保留原始 `0xXXXX` 主行，`compact` 档位仍只显示主行）。
+- 字段内容、位域标注、枚举值以及解析/CRC/告警规则均未改变；README 同步更新寄存器字段顺序和 STS 位行顺序说明。
+
 ### 配置寄存器 Details 字段改为按 bit 序号升序显示
 
 - `GET_CONFIGURATION` / `SET_CONFIGURATION` 的 `Details` 解码行改为按 bit 序号从小到大（LSB → MSB）排列，与 `STS` 列的位顺序（`STS[0]` → 高位）一致；字段内容、位域标注 `(BITx)` / `(BITx:y)`、枚举值以及解析/告警规则不变。

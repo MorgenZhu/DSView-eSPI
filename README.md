@@ -54,7 +54,7 @@
 - 默认 `display_profile=compact` 用于降低内存占用和解析耗时：`Data` / `ASCII` 列仍完整保留（它们与 `Data` 行共用行数，不额外增加行数）；波形区 `eSPI_Bus bits` 的 Data 数据块按每 8 字节一个注解显示（`Data[0..7]` 等），不再逐字节标注；需要逐位 STS 和逐字节波形时切换到 `full`。
 - `Data` 显示全部原始字节，每行最多 8 字节：`00~07:AA BB ...`、`08~15:...`、`16~23:...` 等（冒号后不留空格以适配列宽，保证 8 字节单行显示）。
 - `ASCII` 列与 `Data` 列逐行对应，把同一行最多 8 字节转换为可打印 ASCII 字符：`20h–7Eh` 原样显示，其余字节显示为 `.`（例如 `24 43 50 44 20 00 00 00` 显示为 `$CPD ...`）；单元格首尾保留与其他非 `Data` 列相同的 2 个空格。没有数据的行显示为空。
-- `STS` 响应主行显示 `0xXXXX`；`display_profile=full` 时从下一行起逐位显示 12 个有效状态位（BIT10/11/14/15 为保留位不显示）；`compact`（默认）只保留 `0xXXXX` 主行，不展开位行。保留位被置位时两种档位都会在 `ERROR/WARING` 列告警。
+- `STS` 响应主行显示 `0xXXXX`；`display_profile=full` 时从下一行起按 bit 序号从高到低显示 12 个有效状态位（`STS[13]`、`STS[12]`、`STS[9]` … `STS[0]`；BIT10/11/14/15 为保留位不显示）；`compact`（默认）只保留 `0xXXXX` 主行，不展开位行。保留位被置位时两种档位都会在 `ERROR/WARING` 列告警。
 - `CRC` 列只显示当前命令或响应的 CRC 十六进制值（如 `3F`、`A7`）；不匹配时在 `ERROR/WARING` 列告警。
 - `ERROR/WARING`（原 `Memo` 列）显示告警、错误和备注。列名使用 `WARING` 而非 `WARNING`，是因为 DSView 会自动隐藏标题包含 `warning`（不区分大小写）或 `bit` 的注解行，完整拼写 `ERROR/WARNING` 会使该列从协议结果表中消失。
 - 波形区显示单行 `eSPI_Bus bits` 彩色字段块（命令、地址、数据、CRC、TAR、响应、STS、事件等）。
@@ -153,19 +153,19 @@
 
 ### 目标配置寄存器解码
 
-支持 `GET_CONFIGURATION` / `SET_CONFIGURATION` 对以下 9 个寄存器做字段解码，字段名后标注 `(BITx)` / `(BITx:y)`。`Details` 中的寄存器字段按 bit 序号从小到大（LSB → MSB）逐行显示，与 `STS` 列的位顺序一致：
+支持 `GET_CONFIGURATION` / `SET_CONFIGURATION` 对以下 9 个寄存器做字段解码，字段名后标注 `(BITx)` / `(BITx:y)`。`Details` 中的寄存器字段按 bit 序号从高到低（MSB → LSB）逐行显示，与 `STS` 列的位顺序一致：
 
-| 偏移 | 寄存器 | 解码字段（按 bit 序号从低到高） |
+| 偏移 | 寄存器 | 解码字段（按 bit 序号从高到低） |
 |---|---|---|
-| `004h` | Device Identification | `VersionID[7:0]`、`RSV[31:8]` |
-| `008h` | General Capabilities and Configurations | `Channels PC/VW/OOB/Flash[3:0]`、`RSV[7:4]`、`RSV[11:8]`、`WAIT_Max[15:12]`、`MaxFreq[18:16]`、`OD_AlertSup[19]`、`OpFreq[22:20]`、`OD_AlertSel[23]`、`IOSupport[25:24]`、`IOMode[27:26]`、`AlertMode[28]`、`RTC_BMC[29]`、`RespModEn[30]`、`CRC_ChkEn[31]` |
-| `010h` | Channel 0 Capabilities and Configurations (Peripheral) | `Enable[0]`、`Ready[1]`、`BusMaster[2]`、`MaxPayloadSup[6:4]`、`MaxPayloadSel[10:8]`、`MaxReadReq[14:12]` |
-| `020h` | Channel 1 Capabilities and Configurations (Virtual Wire) | `Enable[0]`、`Ready[1]`、`MaxCountSup[13:8]`、`OpMaxCount[21:16]` |
-| `030h` | Channel 2 Capabilities and Configurations (OOB) | `Enable[0]`、`Ready[1]`、`MaxPayloadSup[6:4]`、`MaxPayloadSel[10:8]` |
-| `040h` | Channel 3 Capabilities and Configurations (Flash) | `Enable[0]`、`Ready[1]`、`EraseBlockSize[4:2]`、`MaxPayloadSup[7:5]`、`MaxPayloadSel[10:8]`、`SharingMode[11]`、`MaxReadReq[14:12]`、`SharingCap[17:16]`、`RPMC_Cnt[23:20]`、`RPMC_Op1[31:24]` |
-| `044h` | Channel 3 Capabilities and Configurations 2 | `MaxReadReq[2:0]`、`EraseBlocks[15:8]`、`RPMC_Counters[21:16]`、`RPMC_Devices[23:22]` |
-| `048h` | Channel 3 Capabilities and Configurations 3 | `Dev2 RPMC_Cnt[23:20]`、`Dev2 RPMC_Op1[31:24]` |
-| `04Ch` | Channel 3 Capabilities and Configurations 4 | `Dev3 RPMC_Cnt[7:4]`、`Dev3 RPMC_Op1[15:8]`、`Dev4 RPMC_Cnt[23:20]`、`Dev4 RPMC_Op1[31:24]` |
+| `004h` | Device Identification | `RSV[31:8]`、`VersionID[7:0]` |
+| `008h` | General Capabilities and Configurations | `CRC_ChkEn[31]`、`RespModEn[30]`、`RTC_BMC[29]`、`AlertMode[28]`、`IOMode[27:26]`、`IOSupport[25:24]`、`OD_AlertSel[23]`、`OpFreq[22:20]`、`OD_AlertSup[19]`、`MaxFreq[18:16]`、`WAIT_Max[15:12]`、`RSV[11:8]`、`Channels RSV[7:4]`、`Channels Flash[3]`、`Channels OOB[2]`、`Channels VW[1]`、`Channels PC[0]` |
+| `010h` | Channel 0 Capabilities and Configurations (Peripheral) | `MaxReadReq[14:12]`、`MaxPayloadSel[10:8]`、`MaxPayloadSup[6:4]`、`BusMaster[2]`、`Ready[1]`、`Enable[0]` |
+| `020h` | Channel 1 Capabilities and Configurations (Virtual Wire) | `OpMaxCount[21:16]`、`MaxCountSup[13:8]`、`Ready[1]`、`Enable[0]` |
+| `030h` | Channel 2 Capabilities and Configurations (OOB) | `MaxPayloadSel[10:8]`、`MaxPayloadSup[6:4]`、`Ready[1]`、`Enable[0]` |
+| `040h` | Channel 3 Capabilities and Configurations (Flash) | `RPMC_Op1[31:24]`、`RPMC_Cnt[23:20]`、`SharingCap[17:16]`、`MaxReadReq[14:12]`、`SharingMode[11]`、`MaxPayloadSel[10:8]`、`MaxPayloadSup[7:5]`、`EraseBlockSize[4:2]`、`Ready[1]`、`Enable[0]` |
+| `044h` | Channel 3 Capabilities and Configurations 2 | `RPMC_Devices[23:22]`、`RPMC_Counters[21:16]`、`EraseBlocks[15:8]`、`MaxReadReq[2:0]` |
+| `048h` | Channel 3 Capabilities and Configurations 3 | `Dev2 RPMC_Op1[31:24]`、`Dev2 RPMC_Cnt[23:20]` |
+| `04Ch` | Channel 3 Capabilities and Configurations 4 | `Dev4 RPMC_Op1[31:24]`、`Dev4 RPMC_Cnt[23:20]`、`Dev3 RPMC_Op1[15:8]`、`Dev3 RPMC_Cnt[7:4]` |
 
 其他保留区间（`000h–003h`、`00Ch–00Fh`、`014h–01Fh`、`024h–02Fh`、`034h–03Fh`、`050h–7FFh`）和平台自定义区间（`800h–FFFh`）仅显示 `Register 0xNNN=0xXXXXXXXX` 原始值，不做字段解析。
 
