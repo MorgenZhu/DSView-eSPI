@@ -35,13 +35,13 @@
 | `IO[2]` | 否 | Quad I/O 必需 |
 | `IO[3]` | 否 | Quad I/O 必需 |
 | `ALERT#` | 否 | Alert 引脚（低有效），标注 Alert 事件 |
-| `RESET#` | 否 | eSPI Reset 引脚（低有效），标注复位事件并在 auto 模式下恢复 Single |
+| `RESET#` | 否 | eSPI Reset 引脚（低有效），标注复位事件并在 auto 模式下清除已识别模式（后续帧重新自动识别） |
 
 ### 参数
 
 | 参数 | 取值 | 默认 | 说明 |
 |---|---|---|---|
-| `io_mode` | `single` / `dual` / `quad` / `auto` | `single` | 固定 I/O 模式；`auto` 从 Single 开始，跟随 `SET_CONFIGURATION`（偏移 `008h`，位 `[27:26]`）在 CS# 撤销后切换；In-band RESET 或 `RESET#` 后回到 Single |
+| `io_mode` | `single` / `dual` / `quad` / `auto` | `single` | 固定 I/O 模式；`auto` 在尚未确定模式时按帧自动识别 Single/Dual/Quad（选择命令 Opcode 已知、命令 CRC 正确、响应完整且响应 CRC 正确的模式），也跟随 `SET_CONFIGURATION`（偏移 `008h`，位 `[27:26]`）在 CS# 撤销后切换；In-band RESET 或 `RESET#` 后清除模式，后续帧重新自动识别 |
 | `cs_polarity` | `active-low` / `active-high` | `active-low` | 片选有效电平 |
 
 ### 结果查看
@@ -176,6 +176,8 @@
 - **仅修改解码器，不修改 DSView**。
 - 单帧解析失败（未知命令/未知 Cycle Type/响应不完整等）会显示错误并停止当前 CS# 帧解析，后续 CS# 帧会继续解析。
 - 仅有 CS# 拉低而没有 CLK 的脉冲按杂波处理，不生成 `ALERT(IO1)` / `ALERT#` / `RESET#` 事件行；整个解码过程只显示一条 Warning，后续同类脉冲不再重复提示。
+- `auto` 模式下，若日志从运行中途开始（没有捕捉到前面的 `SET_CONFIGURATION`），解码器会在首帧按帧试探 Single/Dual/Quad，选择命令 Opcode 已知、命令 CRC 正确、响应阶段完整且响应 CRC 正确的模式并记住；之后正常帧直接按该模式解码，仍跟随后续 `SET_CONFIGURATION` 切换。In-band RESET、`RESET#` 或结构解析失败的帧会使自动识别重新生效，由下一帧重新确定模式。`quad` 候选需要已绑定 `IO[2]`/`IO[3]` 通道。
+- CS# 无效（撤销）脉冲宽度不超过 100 ns 时按短毛刺处理（例如 50 MHz 采样下 1 个采样点的 CS# 高毛刺）：不拆帧，合并回同一帧继续采样，避免一笔有效事务被分成多个碎片帧报错。若毛刺同时造成时钟/数据缺失，则仍按实际帧内容报告错误（如 `ERR:CRC missing`、`ERR:STS missing`）。
 - 若 `GET_FLASH_C` 响应负载不符合 Flash Completion 数据帧格式，但 TAR、Response、STS、CRC 本身完整有效，则不中止整帧解析：仍正常解析 Response、STS 和 CRC，并在 `ERROR/WARING` 列显示格式错误说明及 TAR 之后的原始字节（如 `Flash payload invalid (...); After TAR: 08 00 00 00 0F 03 85`）；同时波形区 `eSPI_Bus bits` 行在对应 payload 位置用红色块标注 `ERR:Flash payload size invalid`。
 - OOB Channel 负载无法解析时同样在波形区对应 payload 位置显示红色错误块：未知 OOB Cycle Type 显示 `ERR:OOB cycle type invalid`；OOB Length 超出帧、OOB 数据不足 SMBus 头或 SMBus ByteCount 数据截断时显示 `ERR:OOB payload size invalid`。其中 `GET_OOB` 响应负载格式无效时仍继续解析 Response、STS 和 CRC，并在 `ERROR/WARING` 列保留 TAR 之后的原始字节。
 - 其他响应负载字段无法解析时同样只标记出错字段/负载区域并继续解析 TAR、Response、STS、CRC：`ERR:PC cycle type invalid`、`ERR:PC payload size invalid`、`ERR:VW payload size invalid`、`ERR:Flash cycle type invalid`、`ERR:Config payload size invalid`、`ERR:Short payload size invalid`、`ERR:opcode invalid`；`ERROR/WARING` 列保留错误原因及 TAR 之后的原始字节。响应尾部的 STS/CRC 字段缺失或截断时同样只标记缺失字段（`ERR:STS missing` / `ERR:CRC missing`），保留已解析的 TAR、Response、payload 以及完整的 STS，不再用通用 `Frame error` 覆盖整段。

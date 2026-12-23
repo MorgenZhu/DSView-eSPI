@@ -539,7 +539,7 @@ class Decoder(srd.Decoder):
     )
 
     options = (
-        {'id': 'io_mode', 'desc': 'I/O mode (auto: follow SET_CONFIGURATION)',
+        {'id': 'io_mode', 'desc': 'I/O mode (auto: detect from frames / follow SET_CONFIGURATION)',
          'default': 'single', 'values': ('single', 'dual', 'quad', 'auto'),
          'idn': 'dec_espi_opt_io_mode'},
         {'id': 'cs_polarity', 'desc': 'Chip select polarity',
@@ -661,12 +661,18 @@ class Decoder(srd.Decoder):
         # Suppress repeated "CS# low without CLK" noise warnings: emit one
         # warning row per decode run instead of one per glitch pulse.
         self._no_clk_warned = False
+        # Auto-mode I/O detection and output buffering state.
+        self._auto_verified = False
+        self._out_buf = None
+        self._cs_glitch_samples = 0
 
     def start(self):
         self.out_ann = self.register(srd.OUTPUT_ANN)
         self.mode_opt = self.options['io_mode']
         self.auto_mode = (self.mode_opt == 'auto')
         self.cur_mode = 'single' if self.auto_mode else self.mode_opt
+        self._auto_verified = not self.auto_mode
+        self._out_buf = None
         self.cs_polarity = self.options['cs_polarity']
         if self.cs_polarity == 'active-low':
             self.cs_active_level = 0
@@ -685,6 +691,12 @@ class Decoder(srd.Decoder):
     def tset(self, cells, col, text, ss=0, es=0, cls=None):
         cells[col] = (text, cls, ss, es)
 
+    def _emit_ann(self, ss, es, cls, texts):
+        if self._out_buf is not None:
+            self._out_buf.append((ss, es, cls, texts))
+        else:
+            self.put(ss, es, self.out_ann, [cls, texts])
+
     def wave_put(self, wcls, ss, es, texts):
         if isinstance(texts, str):
             texts = [texts]
@@ -697,7 +709,7 @@ class Decoder(srd.Decoder):
             ss = 0
         if es is None or es < ss:
             es = ss
-        self.put(ss, es, self.out_ann, [wcls, texts])
+        self._emit_ann(ss, es, wcls, texts)
 
     def _merge_memo(self, cells, notes, warnings, span):
         cells = dict(cells)
@@ -728,7 +740,7 @@ class Decoder(srd.Decoder):
 
     def _put_col(self, cell, default_cls, prefix='', pad=True):
         if cell is None or cell[0] in (None, ''):
-            self.put(0, 0, self.out_ann, [default_cls, ['']])
+            self._emit_ann(0, 0, default_cls, [''])
             return
         text, cls, ss, es = cell
         if cls is None:
@@ -739,8 +751,7 @@ class Decoder(srd.Decoder):
             es = ss
         if pad:
             text = self._pad_table_text(text)
-        self.put(ss, es, self.out_ann,
-                 [cls, [prefix + text]])
+        self._emit_ann(ss, es, cls, [prefix + text])
 
     def _collect_detail_items(self, cells):
         detail_items = []
@@ -844,10 +855,10 @@ class Decoder(srd.Decoder):
         self._put_col(op_cell, ANN_OPCODE)
         if detail_item is not None:
             text, ss, es = detail_item
-            self.put(ss, es, self.out_ann,
-                     [ANN_CYCTYPE, [self._pad_table_text(text)]])
+            self._emit_ann(ss, es, ANN_CYCTYPE,
+                           [self._pad_table_text(text)])
         else:
-            self.put(0, 0, self.out_ann, [ANN_CYCTYPE, ['']])
+            self._emit_ann(0, 0, ANN_CYCTYPE, [''])
         # Data cells are not outer-padded: an 8-byte row already reaches the
         # 200 px column limit, and extra spaces would wrap it to two lines.
         self._put_col(data_cell, ANN_DATA_COL, pad=False)
@@ -1297,6 +1308,16 @@ class Decoder(srd.Decoder):
         self.alert_start = None
         self.reset_start = None
 
+        # Ignore very short CS# inactive pulses as glitches and keep them in
+        # the same frame. At 50 MHz a 100 ns window covers the single-sample
+        # (20 ns) CS# high glitches seen during otherwise valid frames.
+        self._cs_glitch_samples = 0
+        if self.samplerate:
+            glitch_samples = int(self.samplerate * 1e-7 + 0.5)
+            if glitch_samples > 64:
+                glitch_samples = 64
+            self._cs_glitch_samples = glitch_samples
+
         if self.cur_mode == 'quad' and not (self.have_io2 and self.have_io3):
             raise ChannelError('Quad I/O mode requires the IO[2] and IO[3] channels.')
 
@@ -1309,6 +1330,7 @@ class Decoder(srd.Decoder):
             self.reset_start = self.samplenum
             if self.auto_mode:
                 self.cur_mode = 'single'
+                self._auto_verified = False
         if self.cs_active(pins[CH_CS]):
             self.collect_frame(pins)
 
@@ -1347,6 +1369,7 @@ class Decoder(srd.Decoder):
                     self.reset_start = self.samplenum
                     if self.auto_mode:
                         self.cur_mode = 'single'
+                        self._auto_verified = False
                 elif self.reset_start is not None:
                     self.emit_event_row(self.reset_start, self.samplenum,
                                         'RESET#', ['eSPI RESET# asserted', 'RESET#', 'RST#'])
@@ -1355,20 +1378,145 @@ class Decoder(srd.Decoder):
     def collect_frame(self, start_pins):
         cs_start = self.samplenum
         clocks = []
+        prev_clk = self.bit(start_pins[CH_CLK])
         while True:
             pins = list(self.wait([{CH_CLK: 'r'}, {CH_CS: self.cs_deassert_edge}]))
-            if not self.cs_active(pins[CH_CS]):
-                cs_end = self.samplenum
-                break
-            clocks.append((self.samplenum,
-                           self.bit(pins[CH_IO0]),
-                           self.bit(pins[CH_IO1]),
-                           self.bit(pins[CH_IO2]),
-                           self.bit(pins[CH_IO3])))
-        self.parse_frame(clocks, cs_start, cs_end, start_pins)
+            if self.cs_active(pins[CH_CS]):
+                clocks.append((self.samplenum,
+                               self.bit(pins[CH_IO0]),
+                               self.bit(pins[CH_IO1]),
+                               self.bit(pins[CH_IO2]),
+                               self.bit(pins[CH_IO3])))
+                prev_clk = self.bit(pins[CH_CLK])
+                continue
+            cs_end = self.samplenum
+            prev_clk = self.bit(pins[CH_CLK])
+            glitch = False
+            if self._cs_glitch_samples > 0:
+                gap = 0
+                while gap < self._cs_glitch_samples:
+                    try:
+                        # Advance sample-by-sample to measure how long CS#
+                        # stays inactive without delaying the frame output
+                        # beyond the next frame start.
+                        peek = list(self.wait({}))
+                    except BaseException:
+                        # End of capture while the frame just ended: emit
+                        # the pending frame before ending the decode loop.
+                        self.parse_frame(clocks, cs_start, cs_end,
+                                         start_pins)
+                        raise
+                    gap += 1
+                    cur_clk = self.bit(peek[CH_CLK])
+                    if self.cs_active(peek[CH_CS]):
+                        # Short inactive pulse: part of the same frame.
+                        if cur_clk and not prev_clk:
+                            clocks.append((self.samplenum,
+                                           self.bit(peek[CH_IO0]),
+                                           self.bit(peek[CH_IO1]),
+                                           self.bit(peek[CH_IO2]),
+                                           self.bit(peek[CH_IO3])))
+                        prev_clk = cur_clk
+                        glitch = True
+                        break
+                    prev_clk = cur_clk
+            if glitch:
+                continue
+            self.parse_frame(clocks, cs_start, cs_end, start_pins)
+            return
 
     # ------------------------------------------------------------- frame parse
     def parse_frame(self, clocks, cs_start, cs_end, start_pins):
+        if self.auto_mode and not self._auto_verified and clocks:
+            self._parse_frame_auto(clocks, cs_start, cs_end, start_pins)
+            return
+        self._parse_frame_impl(clocks, cs_start, cs_end, start_pins)
+        if self.auto_mode and clocks:
+            hard, _soft = self._parse_frame_score()
+            if hard > 0:
+                # Re-arm auto detection after a structurally failed frame so
+                # a later untracked mode change can recover on the next valid
+                # frame.
+                self._auto_verified = False
+
+    def _parse_frame_score(self):
+        """Score the last _parse_frame_impl result for auto I/O mode."""
+        hard = 0
+        op = self._cmd_cells.get(COL_OPCODE)
+        op_txt = op[0] if op is not None else ''
+        is_reset = op_txt.startswith('RESET(')
+        if not op_txt or op_txt.startswith('UNKNOWN'):
+            hard += 1
+        if not is_reset:
+            crc = self._cmd_cells.get(COL_CRC)
+            if crc is None or crc[1] != ANN_CRC_OK:
+                hard += 1
+            rsp = self._rsp_cells.get(COL_OPCODE)
+            rsp_txt = rsp[0] if rsp is not None else ''
+            if not self._rsp_emitted or not rsp_txt:
+                hard += 1
+            elif not rsp_txt.startswith('NO_RESPONSE'):
+                rcrc = self._rsp_cells.get(COL_CRC)
+                if rcrc is None or rcrc[1] != ANN_CRC_OK:
+                    hard += 1
+        for w in self._cmd_warnings:
+            if w.startswith('Frame parse stopped') or 'CRC mismatch' in w:
+                hard += 1
+        for w in self._rsp_warnings:
+            if w.startswith('Frame parse stopped') or 'CRC mismatch' in w:
+                hard += 1
+        for n in self._rsp_notes:
+            if n.startswith('Response STS missing') or \
+                    n.startswith('Response CRC missing'):
+                hard += 1
+        soft = (len(self._cmd_warnings) + len(self._rsp_warnings) +
+                len(self._cmd_notes) + len(self._rsp_notes))
+        return hard, soft
+
+    def _parse_frame_auto(self, clocks, cs_start, cs_end, start_pins):
+        """Try available I/O modes and keep the structurally valid one."""
+        modes = [self.cur_mode]
+        for m in ('single', 'dual', 'quad'):
+            if m == self.cur_mode:
+                continue
+            if m == 'quad' and not (self.have_io2 and self.have_io3):
+                continue
+            modes.append(m)
+        saved_mode = self.cur_mode
+        saved_buf = self._out_buf
+        results = []
+        for m in modes:
+            self.cur_mode = m
+            self._out_buf = []
+            try:
+                self._parse_frame_impl(clocks, cs_start, cs_end,
+                                       start_pins)
+                score = self._parse_frame_score()
+                end_mode = self.cur_mode
+                buf = self._out_buf
+            finally:
+                self._out_buf = None
+            results.append((m, end_mode, buf, score))
+            self.cur_mode = saved_mode
+        chosen = 0
+        if results[0][3][0] > 0:
+            best = 0
+            for idx in range(1, len(results)):
+                sc = results[idx][3]
+                bsc = results[best][3]
+                if (sc[0], sc[1]) < (bsc[0], bsc[1]):
+                    best = idx
+            if results[best][3][0] == 0:
+                chosen = best
+        _m, end_mode, buf, score = results[chosen]
+        self.cur_mode = end_mode
+        self._out_buf = saved_buf
+        if score[0] == 0:
+            self._auto_verified = True
+        for ss, es, cls, texts in buf:
+            self.put(ss, es, self.out_ann, [cls, texts])
+
+    def _parse_frame_impl(self, clocks, cs_start, cs_end, start_pins):
         self.clocks = clocks
         self._frame_end_sample = cs_end
         first_sample = clocks[0][0] if clocks else cs_end
@@ -1443,6 +1591,7 @@ class Decoder(srd.Decoder):
                 self.finish_cmd_row()
                 if self.auto_mode:
                     self.cur_mode = 'single'
+                    self._auto_verified = False
                 self.finish_details()
                 return
 

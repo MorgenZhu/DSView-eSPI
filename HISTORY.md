@@ -4,6 +4,13 @@
 
 ## 2026-12-23
 
+### auto 模式 I/O 自动识别与 CS# 短毛刺合并
+
+- `auto` 模式不再只依赖 `SET_CONFIGURATION`：当尚未确定 I/O 模式时，分别按 Single / Dual / Quad 试解析当前帧，并选择结构有效的模式（命令 Opcode 已知、命令 CRC 正确、响应完整且响应 CRC 正确；Quad 需要绑定 `IO[2]`/`IO[3]`），随后记住该模式直接解码后续帧；仍继续跟随 `SET_CONFIGURATION` 模式切换。In-band RESET、`RESET#` 或结构解析失败后重新进入自动识别，由下一帧恢复模式跟踪。
+- 探测过程通过输出缓冲比较候选模式，仅输出选中模式的结果，不产生重复注解；已确定模式后正常帧直接解码，不额外进行候选模式探测。
+- CS# 无效（撤销）脉冲宽度不超过 100 ns（例如 50 MHz 采样下 1 个采样点的 CS# 高毛刺）按噪声合并回同一帧继续采样，不再把一笔有效事务拆成多个碎片帧；若毛刺同时导致时钟/数据确实缺失，仍按实际内容报告 `ERR:CRC missing` / `ERR:STS missing` 等错误。
+- 使用日志 `S3-E2510-SAF-PowerOnFail-009-261221-103957.dsl` 验证：`auto` 模式首帧即识别为 Quad；808 次单采样 CS# 高毛刺合并后，758 笔原本被拆分的有效事务正常解码，仅余 17 笔伴随时钟缺失的真实损坏帧报错；README 同步说明。
+
 ### 协议结果表新增 `ASCII` 列
 
 - 在协议结果表 `eSPI: Data` 后新增 `eSPI: ASCII` 列，位于 `Data` 与 `STS` 之间；协议结果表由 6 列变为 7 列：`OpCode/Response | Details | Data | ASCII | STS | CRC | ERROR/WARING`。
