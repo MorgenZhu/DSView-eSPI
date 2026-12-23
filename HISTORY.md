@@ -4,6 +4,11 @@
 
 ## 2026-12-23
 
+### 配置寄存器 Details 字段改为按 bit 序号升序显示
+
+- `GET_CONFIGURATION` / `SET_CONFIGURATION` 的 `Details` 解码行改为按 bit 序号从小到大（LSB → MSB）排列，与 `STS` 列的位顺序（`STS[0]` → 高位）一致；字段内容、位域标注 `(BITx)` / `(BITx:y)`、枚举值以及解析/告警规则不变。
+- 涉及 `004h`、`008h`、`010h`、`020h`、`030h`、`040h`、`044h`、`048h`、`04Ch` 全部 9 个已解码配置寄存器；README 寄存器字段列表同步按低 bit 到高 bit 排列并说明该顺序。
+
 ### 内存/解析性能优化：紧凑显示档位与 Python 热路径优化
 
 - 新增解码器选项 `display_profile`（`compact` / `full`，默认 `compact`）：

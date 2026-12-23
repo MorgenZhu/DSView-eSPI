@@ -153,19 +153,19 @@
 
 ### 目标配置寄存器解码
 
-支持 `GET_CONFIGURATION` / `SET_CONFIGURATION` 对以下 9 个寄存器做字段解码，字段名后标注 `(BITx)` / `(BITx:y)`：
+支持 `GET_CONFIGURATION` / `SET_CONFIGURATION` 对以下 9 个寄存器做字段解码，字段名后标注 `(BITx)` / `(BITx:y)`。`Details` 中的寄存器字段按 bit 序号从小到大（LSB → MSB）逐行显示，与 `STS` 列的位顺序一致：
 
-| 偏移 | 寄存器 | 解码字段 |
+| 偏移 | 寄存器 | 解码字段（按 bit 序号从低到高） |
 |---|---|---|
 | `004h` | Device Identification | `VersionID[7:0]`、`RSV[31:8]` |
-| `008h` | General Capabilities and Configurations | `CRC_ChkEn[31]`、`RespModEn[30]`、`RTC_BMC[29]`、`AlertMode[28]`、`IOMode[27:26]`、`IOSupport[25:24]`、`OD_AlertSel[23]`、`OpFreq[22:20]`、`OD_AlertSup[19]`、`MaxFreq[18:16]`、`WAIT_Max[15:12]`、`Channels PC/VW/OOB/Flash[3:0]`、`RSV[7:4]`、`RSV[11:8]` |
-| `010h` | Channel 0 Capabilities and Configurations (Peripheral) | `MaxReadReq[14:12]`、`MaxPayloadSel[10:8]`、`MaxPayloadSup[6:4]`、`BusMaster[2]`、`Ready[1]`、`Enable[0]` |
-| `020h` | Channel 1 Capabilities and Configurations (Virtual Wire) | `OpMaxCount[21:16]`、`MaxCountSup[13:8]`、`Ready[1]`、`Enable[0]` |
-| `030h` | Channel 2 Capabilities and Configurations (OOB) | `MaxPayloadSel[10:8]`、`MaxPayloadSup[6:4]`、`Ready[1]`、`Enable[0]` |
-| `040h` | Channel 3 Capabilities and Configurations (Flash) | `RPMC_Op1[31:24]`、`RPMC_Cnt[23:20]`、`SharingCap[17:16]`、`MaxReadReq[14:12]`、`SharingMode[11]`、`MaxPayloadSel[10:8]`、`MaxPayloadSup[7:5]`、`EraseBlockSize[4:2]`、`Ready[1]`、`Enable[0]` |
-| `044h` | Channel 3 Capabilities and Configurations 2 | `RPMC_Devices[23:22]`、`RPMC_Counters[21:16]`、`EraseBlocks[15:8]`、`MaxReadReq[2:0]` |
-| `048h` | Channel 3 Capabilities and Configurations 3 | `Dev2 RPMC_Op1[31:24]`、`Dev2 RPMC_Cnt[23:20]` |
-| `04Ch` | Channel 3 Capabilities and Configurations 4 | `Dev4 RPMC_Op1[31:24]`、`Dev4 RPMC_Cnt[23:20]`、`Dev3 RPMC_Op1[15:8]`、`Dev3 RPMC_Cnt[7:4]` |
+| `008h` | General Capabilities and Configurations | `Channels PC/VW/OOB/Flash[3:0]`、`RSV[7:4]`、`RSV[11:8]`、`WAIT_Max[15:12]`、`MaxFreq[18:16]`、`OD_AlertSup[19]`、`OpFreq[22:20]`、`OD_AlertSel[23]`、`IOSupport[25:24]`、`IOMode[27:26]`、`AlertMode[28]`、`RTC_BMC[29]`、`RespModEn[30]`、`CRC_ChkEn[31]` |
+| `010h` | Channel 0 Capabilities and Configurations (Peripheral) | `Enable[0]`、`Ready[1]`、`BusMaster[2]`、`MaxPayloadSup[6:4]`、`MaxPayloadSel[10:8]`、`MaxReadReq[14:12]` |
+| `020h` | Channel 1 Capabilities and Configurations (Virtual Wire) | `Enable[0]`、`Ready[1]`、`MaxCountSup[13:8]`、`OpMaxCount[21:16]` |
+| `030h` | Channel 2 Capabilities and Configurations (OOB) | `Enable[0]`、`Ready[1]`、`MaxPayloadSup[6:4]`、`MaxPayloadSel[10:8]` |
+| `040h` | Channel 3 Capabilities and Configurations (Flash) | `Enable[0]`、`Ready[1]`、`EraseBlockSize[4:2]`、`MaxPayloadSup[7:5]`、`MaxPayloadSel[10:8]`、`SharingMode[11]`、`MaxReadReq[14:12]`、`SharingCap[17:16]`、`RPMC_Cnt[23:20]`、`RPMC_Op1[31:24]` |
+| `044h` | Channel 3 Capabilities and Configurations 2 | `MaxReadReq[2:0]`、`EraseBlocks[15:8]`、`RPMC_Counters[21:16]`、`RPMC_Devices[23:22]` |
+| `048h` | Channel 3 Capabilities and Configurations 3 | `Dev2 RPMC_Cnt[23:20]`、`Dev2 RPMC_Op1[31:24]` |
+| `04Ch` | Channel 3 Capabilities and Configurations 4 | `Dev3 RPMC_Cnt[7:4]`、`Dev3 RPMC_Op1[15:8]`、`Dev4 RPMC_Cnt[23:20]`、`Dev4 RPMC_Op1[31:24]` |
 
 其他保留区间（`000h–003h`、`00Ch–00Fh`、`014h–01Fh`、`024h–02Fh`、`034h–03Fh`、`050h–7FFh`）和平台自定义区间（`800h–FFFh`）仅显示 `Register 0xNNN=0xXXXXXXXX` 原始值，不做字段解析。
 
