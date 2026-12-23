@@ -43,16 +43,18 @@
 |---|---|---|---|
 | `io_mode` | `single` / `dual` / `quad` / `auto` | `single` | 固定 I/O 模式；`auto` 在尚未确定模式时按帧自动识别 Single/Dual/Quad（选择命令 Opcode 已知、命令 CRC 正确、响应完整且响应 CRC 正确的模式），也跟随 `SET_CONFIGURATION`（偏移 `008h`，位 `[27:26]`）在 CS# 撤销后切换；In-band RESET 或 `RESET#` 后清除模式，后续帧重新自动识别 |
 | `cs_polarity` | `active-low` / `active-high` | `active-low` | 片选有效电平 |
+| `display_profile` | `compact` / `full` | `compact` | 显示档位。`compact`：STS 只保留 `0xXXXX` 主行、Details 省略默认 `RSP Mod/RSV/WAIT_STATE/Delay` 行、波形 Data 按 8 字节块标注，大幅减少协议表行数和注解数；`full`：保持全部明细（STS 12 位逐行展开、逐字节波形 Data 等） |
 
 ### 结果查看
 
 解码结果可在 **协议列表查看器** 和波形区的 `eSPI_Bus bits` 行查看：
 
 - 协议列表列：`eSPI: OpCode/Response | eSPI: Details | eSPI: Data | eSPI: ASCII | eSPI: STS | eSPI: CRC | eSPI: ERROR/WARING`（DSView 会固定加上 `<解码器 name>: ` 前缀）
-- `Details` 每个属性单独占一行，寄存器字段名后带 `(BITx)` / `(BITx:y)` 位域标注。
+- `Details` 每个属性单独占一行，寄存器字段名后带 `(BITx)` / `(BITx:y)` 位域标注。`compact` 档位下省略仅表示默认状态的 `RSP Mod=`、`RSP RSV=`、`RSP WAIT_STATE=`、`RSP Delay=` 行；`full` 档位显示全部行。协议解析、CRC 校验和错误告警规则在所有档位下完全相同。
+- 默认 `display_profile=compact` 用于降低内存占用和解析耗时：`Data` / `ASCII` 列仍完整保留（它们与 `Data` 行共用行数，不额外增加行数）；波形区 `eSPI_Bus bits` 的 Data 数据块按每 8 字节一个注解显示（`Data[0..7]` 等），不再逐字节标注；需要逐位 STS 和逐字节波形时切换到 `full`。
 - `Data` 显示全部原始字节，每行最多 8 字节：`00~07:AA BB ...`、`08~15:...`、`16~23:...` 等（冒号后不留空格以适配列宽，保证 8 字节单行显示）。
 - `ASCII` 列与 `Data` 列逐行对应，把同一行最多 8 字节转换为可打印 ASCII 字符：`20h–7Eh` 原样显示，其余字节显示为 `.`（例如 `24 43 50 44 20 00 00 00` 显示为 `$CPD ...`）；单元格首尾保留与其他非 `Data` 列相同的 2 个空格。没有数据的行显示为空。
-- `STS` 响应主行显示 `0xXXXX`，从下一行起逐位显示 12 个有效状态位（BIT10/11/14/15 为保留位不显示，置位时在 `ERROR/WARING` 列告警）。
+- `STS` 响应主行显示 `0xXXXX`；`display_profile=full` 时从下一行起逐位显示 12 个有效状态位（BIT10/11/14/15 为保留位不显示）；`compact`（默认）只保留 `0xXXXX` 主行，不展开位行。保留位被置位时两种档位都会在 `ERROR/WARING` 列告警。
 - `CRC` 列只显示当前命令或响应的 CRC 十六进制值（如 `3F`、`A7`）；不匹配时在 `ERROR/WARING` 列告警。
 - `ERROR/WARING`（原 `Memo` 列）显示告警、错误和备注。列名使用 `WARING` 而非 `WARNING`，是因为 DSView 会自动隐藏标题包含 `warning`（不区分大小写）或 `bit` 的注解行，完整拼写 `ERROR/WARNING` 会使该列从协议结果表中消失。
 - 波形区显示单行 `eSPI_Bus bits` 彩色字段块（命令、地址、数据、CRC、TAR、响应、STS、事件等）。

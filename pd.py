@@ -545,6 +545,10 @@ class Decoder(srd.Decoder):
         {'id': 'cs_polarity', 'desc': 'Chip select polarity',
          'default': 'active-low', 'values': ('active-low', 'active-high'),
          'idn': 'dec_espi_opt_cs_pol'},
+        {'id': 'display_profile',
+         'desc': 'Display profile (compact: fewer rows/annotations; full: all rows)',
+         'default': 'compact', 'values': ('compact', 'full'),
+         'idn': 'dec_espi_opt_display_profile'},
     )
 
     annotations = (
@@ -629,6 +633,8 @@ class Decoder(srd.Decoder):
         self.cur_mode = 'single'
         self.mode_opt = 'single'
         self.cs_polarity = 'active-low'
+        self.display_profile = 'compact'
+        self.compact = True
         self.cs_active_level = 0
         self.cs_assert_edge = 'f'
         self.cs_deassert_edge = 'r'
@@ -664,6 +670,7 @@ class Decoder(srd.Decoder):
         # Auto-mode I/O detection and output buffering state.
         self._auto_verified = False
         self._out_buf = None
+        self._empty_texts = ['']
         self._cs_glitch_samples = 0
 
     def start(self):
@@ -673,6 +680,11 @@ class Decoder(srd.Decoder):
         self.cur_mode = 'single' if self.auto_mode else self.mode_opt
         self._auto_verified = not self.auto_mode
         self._out_buf = None
+        self._empty_texts = ['']
+        self.display_profile = self.options.get('display_profile', 'compact')
+        if self.display_profile not in ('compact', 'full'):
+            self.display_profile = 'compact'
+        self.compact = (self.display_profile == 'compact')
         self.cs_polarity = self.options['cs_polarity']
         if self.cs_polarity == 'active-low':
             self.cs_active_level = 0
@@ -709,7 +721,11 @@ class Decoder(srd.Decoder):
             ss = 0
         if es is None or es < ss:
             es = ss
-        self._emit_ann(ss, es, wcls, texts)
+        buf = self._out_buf
+        if buf is None:
+            self.put(ss, es, self.out_ann, [wcls, texts])
+        else:
+            buf.append((ss, es, wcls, texts))
 
     def _merge_memo(self, cells, notes, warnings, span):
         cells = dict(cells)
@@ -739,8 +755,13 @@ class Decoder(srd.Decoder):
         return '  ' + text + '  '
 
     def _put_col(self, cell, default_cls, prefix='', pad=True):
+        buf = self._out_buf
         if cell is None or cell[0] in (None, ''):
-            self._emit_ann(0, 0, default_cls, [''])
+            if buf is None:
+                self.put(0, 0, self.out_ann,
+                         [default_cls, self._empty_texts])
+            else:
+                buf.append((0, 0, default_cls, self._empty_texts))
             return
         text, cls, ss, es = cell
         if cls is None:
@@ -751,12 +772,16 @@ class Decoder(srd.Decoder):
             es = ss
         if pad:
             text = self._pad_table_text(text)
-        self._emit_ann(ss, es, cls, [prefix + text])
+        texts = [prefix + text]
+        if buf is None:
+            self.put(ss, es, self.out_ann, [cls, texts])
+        else:
+            buf.append((ss, es, cls, texts))
 
     def _collect_detail_items(self, cells):
         detail_items = []
 
-        def add_detail(cell, prefix=''):
+        def add_detail(cell, prefix='', compact_skip_rsp=False):
             if cell is None or cell[0] in (None, ''):
                 return
             txt, _cls, ss, es = cell
@@ -765,10 +790,17 @@ class Decoder(srd.Decoder):
             if es is None or es < ss:
                 es = ss
             for line in txt.split('\n'):
-                if line != '':
-                    detail_items.append((prefix + line, ss, es))
+                if line == '':
+                    continue
+                if compact_skip_rsp and self.compact and (
+                        line.startswith('RSP Mod=') or
+                        line.startswith('RSP RSV=') or
+                        line.startswith('RSP WAIT_STATE=') or
+                        line.startswith('RSP Delay=')):
+                    continue
+                detail_items.append((prefix + line, ss, es))
 
-        add_detail(cells.get(COL_INFO))
+        add_detail(cells.get(COL_INFO), compact_skip_rsp=True)
         add_detail(cells.get(COL_CYCTYPE))
         add_detail(cells.get(COL_TAG), 'Tag=')
         add_detail(cells.get(COL_LEN), 'LEN=')
@@ -853,12 +885,19 @@ class Decoder(srd.Decoder):
         # One table row: OpCode/Response | Details | Data | ASCII | STS | CRC
         # | ERROR/WARING
         self._put_col(op_cell, ANN_OPCODE)
+        buf = self._out_buf
         if detail_item is not None:
             text, ss, es = detail_item
-            self._emit_ann(ss, es, ANN_CYCTYPE,
-                           [self._pad_table_text(text)])
+            texts = [self._pad_table_text(text)]
+            if buf is None:
+                self.put(ss, es, self.out_ann, [ANN_CYCTYPE, texts])
+            else:
+                buf.append((ss, es, ANN_CYCTYPE, texts))
+        elif buf is None:
+            self.put(0, 0, self.out_ann,
+                     [ANN_CYCTYPE, self._empty_texts])
         else:
-            self._emit_ann(0, 0, ANN_CYCTYPE, [''])
+            buf.append((0, 0, ANN_CYCTYPE, self._empty_texts))
         # Data cells are not outer-padded: an 8-byte row already reaches the
         # 200 px column limit, and extra spaces would wrap it to two lines.
         self._put_col(data_cell, ANN_DATA_COL, pad=False)
@@ -1257,9 +1296,25 @@ class Decoder(srd.Decoder):
         if table:
             self.place_table_data(bs)
         if wave:
-            for b in bs:
-                self.wave_put(W_DATA, b[3], b[4],
-                              ['Data(%02X)' % b[0], 'D(%02X)' % b[0], 'D'])
+            if self.compact:
+                # One waveform annotation per up-to-8-byte Data row instead
+                # of one per byte, matching the protocol table Data rows.
+                for off in range(0, len(bs), 8):
+                    chunk = bs[off:off + 8]
+                    if len(chunk) == 1:
+                        v = chunk[0][0]
+                        texts = ['Data(%02X)' % v,
+                                 'D(%02X)' % v, 'D']
+                    else:
+                        rng = '[%d..%d]' % (off, off + len(chunk) - 1)
+                        texts = ['Data' + rng, 'D' + rng, 'Data', 'D']
+                    self.wave_put(W_DATA, chunk[0][3],
+                                  chunk[-1][4], texts)
+            else:
+                for b in bs:
+                    self.wave_put(W_DATA, b[3], b[4],
+                                  ['Data(%02X)' % b[0],
+                                   'D(%02X)' % b[0], 'D'])
 
     def read_data(self, rd, n, crc_list=None, table=True, wave=True):
         out = []
@@ -1431,7 +1486,10 @@ class Decoder(srd.Decoder):
             self._parse_frame_auto(clocks, cs_start, cs_end, start_pins)
             return
         self._parse_frame_impl(clocks, cs_start, cs_end, start_pins)
-        if self.auto_mode and clocks:
+        if self.auto_mode and clocks and (
+                self._cmd_warnings or self._rsp_warnings or
+                self._cmd_notes or self._rsp_notes or
+                not self._rsp_emitted):
             hard, _soft = self._parse_frame_score()
             if hard > 0:
                 # Re-arm auto detection after a structurally failed frame so
@@ -1969,10 +2027,11 @@ class Decoder(srd.Decoder):
         # starting right after the main response row which carries the raw STS
         # value. Reserved bits 10/11/14/15 are omitted to save rows; if any of
         # them is set, the warning below is still emitted in Memo.
-        for bit in STATUS_DISPLAY_BITS:
-            self.add_sts_row('STS[%d] %s=%d'
-                             % (bit, STATUS_BIT_NAMES[bit],
-                                (status >> bit) & 0x01))
+        if not self.compact:
+            for bit in STATUS_DISPLAY_BITS:
+                self.add_sts_row('STS[%d] %s=%d'
+                                 % (bit, STATUS_BIT_NAMES[bit],
+                                    (status >> bit) & 0x01))
         if status & STATUS_RESERVED_MASK:
             self.warn(sb0[3], sb1[4],
                       'Reserved Status bits are set: 0x%04X' % (status & STATUS_RESERVED_MASK))

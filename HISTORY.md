@@ -4,6 +4,15 @@
 
 ## 2026-12-23
 
+### 内存/解析性能优化：紧凑显示档位与 Python 热路径优化
+
+- 新增解码器选项 `display_profile`（`compact` / `full`，默认 `compact`）：
+  - `compact`：STS 列只保留原始 `0xXXXX` 主行，不再为 12 个状态位各生成一行；Details 省略默认值的 `RSP Mod=`、`RSP RSV=`、`RSP WAIT_STATE=`、`RSP Delay=` 行；波形 `eSPI_Bus bits` 的 Data 块按每 8 字节一个注解合并；`Data` / `ASCII` 列仍完整保留（与 Data 行共用行数，不额外增加注解数）。
+  - `full`：保持此前全部显示内容（STS 12 位逐行展开、完整 Details、逐字节波形 Data）。
+  - 所有档位下协议解析、CRC 校验、错误/告警判定和错误标注规则完全一致。
+- Python 热路径优化：auto 模式已确定 I/O 模式且无告警/错误/备注时跳过逐帧完整评分；缓存空白单元格注解列表；表格与波形输出直接走无缓冲快速路径，减少热循环中的 Python 函数调用；紧凑档位下跳过 STS 位行字符串生成和逐字节波形标签生成。
+- 使用日志 `S3-E2510-SAF-PowerOnFail-009-261221-103957.dsl` 统计验证：全量注解数由 `12,134,282` 降为 `4,422,368`（约减少 63.5%）；离线日志 009 解析耗时由约 13.7 s 降到 9.6 s（约减少 30%，DSView 中因省去 C++ 注解对象创建和表格行，收益更大）；`full` 档位注解总数与优化前完全一致（`12,134,282`），错误/告警输出一致。实际 DSView 切片验证 `compact` 行数由 45 降到 16，`espiErr=0`，无告警。README 同步说明。
+
 ### auto 模式 I/O 自动识别与 CS# 短毛刺合并
 
 - `auto` 模式不再只依赖 `SET_CONFIGURATION`：当尚未确定 I/O 模式时，分别按 Single / Dual / Quad 试解析当前帧，并选择结构有效的模式（命令 Opcode 已知、命令 CRC 正确、响应完整且响应 CRC 正确；Quad 需要绑定 `IO[2]`/`IO[3]`），随后记住该模式直接解码后续帧；仍继续跟随 `SET_CONFIGURATION` 模式切换。In-band RESET、`RESET#` 或结构解析失败后重新进入自动识别，由下一帧恢复模式跟踪。
