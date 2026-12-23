@@ -2,6 +2,15 @@
 
 本文档记录 `V1.0` 标签（提交 `e988d75`）之后的所有改动。
 
+## 2026-12-23
+
+### 协议结果表新增 `ASCII` 列
+
+- 在协议结果表 `eSPI: Data` 后新增 `eSPI: ASCII` 列，位于 `Data` 与 `STS` 之间；协议结果表由 6 列变为 7 列：`OpCode/Response | Details | Data | ASCII | STS | CRC | ERROR/WARING`。
+- `ASCII` 列与 `Data` 列逐行对应，将同一行最多 8 字节转换为可打印 ASCII 字符：`20h–7Eh` 原样显示，其余字节显示为 `.`（例如 `24 43 50 44 20 00 00 00` 显示为 `$CPD ...`）；单元格首尾保留与其他非 `Data` 列相同的 2 个空格，无数据行为空。
+- 新增注解类 `ANN_ASCII_COL`（索引 33）与内部列 `COL_ASCII`；`place_table_data()` 为主数据行和后续续行同步生成 ASCII 内容，`_emit_aligned_rows()` 按行索引与 `Data`、`Details`、`STS` 对齐。
+- 列标题使用 `ASCII`，不包含 DSView 自动隐藏规则中的 `warning` 或 `bit`，可正常显示；README 同步更新列布局、说明与注解行/眼睛开关数量。
+
 ## 2026-12-21
 
 ### 协议结果表紧凑显示（提交 `7b2b5de`）
@@ -58,4 +67,4 @@
 ### 兼容性说明
 
 - 仅修改 eSPI 解码器及文档，未修改 DSView 程序（`DSView.exe` 保持原版）。
-- 保持 6 列协议结果表布局、12 个有效 STS 位逐行展开、CRC 独立列、`eSPI_Bus bits` 波形行标题等既有格式。
+- 协议结果表在原有 6 列基础上新增 `ASCII` 列（共 7 列）；12 个有效 STS 位逐行展开、CRC 独立列、`eSPI_Bus bits` 波形行标题等既有格式保持不变。

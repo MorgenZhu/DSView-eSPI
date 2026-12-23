@@ -5,11 +5,12 @@
 ## Interface Base Specification, Revision 1.5 (May 2022), document 327432-005.
 ##
 ## Outputs:
-##   * A structured protocol table (OpCode/Response, Details, Data, STS,
-##     CRC, ERROR/WARING) with decoded command/response fields, complete
+##   * A structured protocol table (OpCode/Response, Details, Data, ASCII,
+##     STS, CRC, ERROR/WARING) with decoded command/response fields, complete
 ##     16-bit Status (STS) breakdown in its own column after Data, register/
-##     VW/LTR/SMBus/Flash field decode, CRC value only, and all raw Data bytes
-##     shown in lines of at most 8 bytes.
+##     VW/LTR/SMBus/Flash field decode, CRC value only, all raw Data bytes
+##     shown in lines of at most 8 bytes, and an ASCII view aligned with each
+##     Data row.
 ##   * A compact coloured field-block row ("eSPI_Bus bits") for the waveform.
 ##
 ## This program is free software; you can redistribute it and/or modify
@@ -97,6 +98,7 @@ W_WARN = 30
 # Dedicated table column annotation classes
 ANN_DATA_COL = 31
 ANN_STS_COL = 32
+ANN_ASCII_COL = 33
 
 # Table columns
 COL_OPCODE = 0
@@ -122,6 +124,7 @@ NUM_COLS = 17
 COL_INFO = 17
 COL_DATA = 18
 COL_STS = 19
+COL_ASCII = 20
 
 COL_PRIMARY = (
     ANN_OPCODE, ANN_CYCTYPE, ANN_TAG, ANN_LEN, ANN_ADDRESS,
@@ -590,13 +593,15 @@ class Decoder(srd.Decoder):
         # Dedicated protocol-table columns (appended to keep existing indices)
         ('10', 'data-col', 'Raw data bytes (max 8 per row)'),
         ('8', 'sts-col', 'Status (STS) fields'),
+        ('10', 'ascii-col', 'ASCII view of raw data bytes'),
     )
 
-    # Protocol table uses six columns (plus the waveform row):
-    #   OpCode/Response | Details | Data | STS | CRC | ERROR/WARING
+    # Protocol table uses seven columns (plus the waveform row):
+    #   OpCode/Response | Details | Data | ASCII | STS | CRC | ERROR/WARING
     # OpCode/Response = command/response opcode; Details = protocol &
-    # decoded payload fields; Data = raw bytes (<= 8 bytes/row); STS =
-    # Status value and defined-bit decode; CRC = command/response CRC value;
+    # decoded payload fields; Data = raw bytes (<= 8 bytes/row); ASCII =
+    # printable ASCII view aligned with each Data row; STS = Status value
+    # and defined-bit decode; CRC = command/response CRC value;
     # ERROR/WARING = warnings/errors/notes. DSView hides annotation rows
     # whose title contains "warning" or "bit", so the label uses WARING
     # (not the full word WARNING) to keep the column visible; the waveform
@@ -605,6 +610,7 @@ class Decoder(srd.Decoder):
         ('opcode_response', 'OpCode/Response', (ANN_OPCODE, ANN_RESPONSE)),
         ('details', 'Details', (ANN_CYCTYPE,)),
         ('data', 'Data', (ANN_DATA_COL,)),
+        ('ascii', 'ASCII', (ANN_ASCII_COL,)),
         ('sts', 'STS', (ANN_STS_COL,)),
         ('crc', 'CRC', (ANN_CRC_OK, ANN_CRC_ERR)),
         ('memo', 'ERROR/WARING', (ANN_MEMO, ANN_WARN)),
@@ -643,6 +649,7 @@ class Decoder(srd.Decoder):
         self._warnings = []
         self._detail_rows = []
         self._data_rows = []
+        self._ascii_rows = []
         self._sts_rows = []
         self._cmd_span = (0, 0)
         self._rsp_span = (0, 0)
@@ -788,6 +795,32 @@ class Decoder(srd.Decoder):
         # No space after ':' so an 8-byte line fits the 200 px column.
         return ('%s:%s' % (rng, ' '.join(data_vals)), None, data_ss, data_es)
 
+    def _main_ascii_cell(self, cells):
+        ascii_cell = cells.get(COL_ASCII)
+        if ascii_cell is not None:
+            return ascii_cell
+        data_vals = []
+        data_ss = None
+        data_es = None
+        for col in (COL_D0, COL_D1, COL_D2, COL_D3,
+                    COL_D4, COL_D5, COL_D6, COL_D7):
+            c = cells.get(col)
+            if c is not None and c[0] not in (None, ''):
+                try:
+                    data_vals.append(int(c[0], 16))
+                except (TypeError, ValueError):
+                    continue
+                ss, es = c[2], c[3]
+                if ss is None:
+                    ss = 0
+                if es is None or es < ss:
+                    es = ss
+                data_ss = ss if data_ss is None else min(data_ss, ss)
+                data_es = es if data_es is None else max(data_es, es)
+        if not data_vals:
+            return None
+        return (self._ascii_text(data_vals), None, data_ss, data_es)
+
     def _main_sts_cell(self, cells):
         sts_cell = cells.get(COL_STS)
         if sts_cell is not None:
@@ -804,9 +837,10 @@ class Decoder(srd.Decoder):
             return None
         return crc_cell
 
-    def _emit_cells_row(self, op_cell, detail_item, data_cell, sts_cell,
-                        crc_cell, memo_cell):
-        # One table row: OpCode/Response | Details | Data | STS | CRC | Memo
+    def _emit_cells_row(self, op_cell, detail_item, data_cell, ascii_cell,
+                        sts_cell, crc_cell, memo_cell):
+        # One table row: OpCode/Response | Details | Data | ASCII | STS | CRC
+        # | ERROR/WARING
         self._put_col(op_cell, ANN_OPCODE)
         if detail_item is not None:
             text, ss, es = detail_item
@@ -817,24 +851,33 @@ class Decoder(srd.Decoder):
         # Data cells are not outer-padded: an 8-byte row already reaches the
         # 200 px column limit, and extra spaces would wrap it to two lines.
         self._put_col(data_cell, ANN_DATA_COL, pad=False)
+        self._put_col(ascii_cell, ANN_ASCII_COL)
         self._put_col(sts_cell, ANN_STS_COL)
         self._put_col(crc_cell, ANN_CRC_OK)
         self._put_col(memo_cell, ANN_MEMO)
 
-    def _emit_aligned_rows(self, op_cell, detail_items, data_rows, sts_rows,
-                           main_data_cell, main_sts_cell, main_crc_cell, memo_cell):
+    def _emit_aligned_rows(self, op_cell, detail_items, data_rows, ascii_rows,
+                           sts_rows, main_data_cell, main_ascii_cell,
+                           main_sts_cell, main_crc_cell, memo_cell):
         # Table columns are aligned by row index: Details attribute i,
-        # Data continuation i and STS item i share the same table row.
-        # Row 0 carries OpCode/Response + first Details item + Data 00~07 +
-        # raw STS value + CRC + Memo; continuation rows start right below it.
+        # Data continuation i, ASCII continuation i and STS item i share the
+        # same table row. Row 0 carries OpCode/Response + first Details item
+        # + Data 00~07 + ASCII + raw STS value + CRC + ERROR/WARING;
+        # continuation rows start right below it.
         start = self._txn_start
         op_ok = op_cell is not None and op_cell[0] not in (None, '')
         has_memo = memo_cell is not None and memo_cell[0] not in (None, '')
         data_cells = []
+        ascii_cells = []
         if main_data_cell is not None:
             data_cells.append(main_data_cell)
-        for text in data_rows:
+            ascii_cells.append(main_ascii_cell)
+        for i, text in enumerate(data_rows):
             data_cells.append((text, None, start, start))
+            if i < len(ascii_rows) and ascii_rows[i] is not None:
+                ascii_cells.append((ascii_rows[i], None, start, start))
+            else:
+                ascii_cells.append(None)
         sts_cells = []
         if main_sts_cell is not None:
             sts_cells.append(main_sts_cell)
@@ -849,6 +892,7 @@ class Decoder(srd.Decoder):
                 op_cell if idx == 0 else None,
                 detail_items[idx] if idx < len(detail_items) else None,
                 data_cells[idx] if idx < len(data_cells) else None,
+                ascii_cells[idx] if idx < len(ascii_cells) else None,
                 sts_cells[idx] if idx < len(sts_cells) else None,
                 main_crc_cell if idx == 0 else None,
                 memo_cell if idx == 0 else None)
@@ -881,29 +925,33 @@ class Decoder(srd.Decoder):
         op_cell = cells.get(COL_OPCODE)
         detail_items = self._collect_detail_items(cells)
         self._emit_aligned_rows(
-            op_cell, detail_items, [], [],
-            self._main_data_cell(cells), self._main_sts_cell(cells),
-            self._main_crc_cell(cells), cells.get(COL_MEMO))
+            op_cell, detail_items, [], [], [],
+            self._main_data_cell(cells), self._main_ascii_cell(cells),
+            self._main_sts_cell(cells), self._main_crc_cell(cells),
+            cells.get(COL_MEMO))
 
     def emit_table_block(self, cells, notes=None, warnings=None, span=(0, 0)):
-        """Emit a frame/response block: all pending Details, Data and STS
-        rows are aligned in parallel columns and completed before the next
-        command row starts."""
+        """Emit a frame/response block: all pending Details, Data, ASCII and
+        STS rows are aligned in parallel columns and completed before the
+        next command row starts."""
         cells = self._merge_memo(cells, notes, warnings, span)
         start = self._txn_start
         detail_items = self._collect_detail_items(cells)
         extra_details, extra_rows = self._flatten_detail_rows(start)
         detail_items.extend(extra_details)
         data_rows = list(self._data_rows)
+        ascii_rows = list(self._ascii_rows)
         sts_rows = list(self._sts_rows)
         self._emit_aligned_rows(
-            cells.get(COL_OPCODE), detail_items, data_rows, sts_rows,
-            self._main_data_cell(cells), self._main_sts_cell(cells),
+            cells.get(COL_OPCODE), detail_items, data_rows, ascii_rows,
+            sts_rows, self._main_data_cell(cells),
+            self._main_ascii_cell(cells), self._main_sts_cell(cells),
             self._main_crc_cell(cells), cells.get(COL_MEMO))
         for row_cells in extra_rows:
             self.emit_table_row(row_cells)
         self._detail_rows = []
         self._data_rows = []
+        self._ascii_rows = []
         self._sts_rows = []
 
     def add_note(self, text):
@@ -917,8 +965,9 @@ class Decoder(srd.Decoder):
         """items: dict col -> (text, cls_or_None)"""
         self._detail_rows.append(dict(items))
 
-    def add_data_row(self, text):
+    def add_data_row(self, text, ascii_text=None):
         self._data_rows.append(text)
+        self._ascii_rows.append(ascii_text)
 
     def add_sts_row(self, text):
         self._sts_rows.append(text)
@@ -1151,7 +1200,7 @@ class Decoder(srd.Decoder):
         return lines
 
     def data_cell_lines(self, bs, start=0):
-        """Return Data-column cells of at most 8 bytes each: '00~07: AA BB ...'."""
+        """Return Data-column cells of at most 8 bytes each: '00~07:AA BB ...'."""
         vals = [(b[0] if isinstance(b, tuple) else b) for b in bs]
         lines = []
         for off in range(0, len(vals), 8):
@@ -1162,6 +1211,17 @@ class Decoder(srd.Decoder):
             lines.append('%s:%s' % (rng, ' '.join('%02X' % v for v in chunk)))
         return lines
 
+    def _ascii_text(self, vals):
+        """Printable ASCII view: 0x20..0x7E as-is, all other bytes as '.'."""
+        return ''.join(
+            chr(v) if 0x20 <= v <= 0x7E else '.' for v in vals)
+
+    def ascii_cell_lines(self, bs):
+        """Return ASCII-column cells aligned with data_cell_lines()."""
+        vals = [(b[0] if isinstance(b, tuple) else b) for b in bs]
+        return [self._ascii_text(vals[off:off + 8])
+                for off in range(0, len(vals), 8)]
+
     def place_table_data(self, bs, cells=None):
         if cells is None:
             cells = self._active_cells
@@ -1169,10 +1229,18 @@ class Decoder(srd.Decoder):
             if i < 8:
                 self.tset(cells, COL_D0 + i, '%02X' % b[0],
                           b[3], b[4], D_COL_CLASSES[i])
+        if bs:
+            first = bs[:8]
+            self.tset(cells, COL_ASCII,
+                      self._ascii_text([b[0] for b in first]),
+                      first[0][3], first[-1][4], ANN_ASCII_COL)
         if len(bs) > 8:
-            # Show all remaining raw bytes in the Data column, max 8 per row.
-            for line in self.data_cell_lines(bs[8:], start=8):
-                self.add_data_row(line)
+            # Show all remaining raw bytes in the Data column, max 8 per row,
+            # with a matching ASCII row in the adjacent column.
+            data_lines = self.data_cell_lines(bs[8:], start=8)
+            ascii_lines = self.ascii_cell_lines(bs[8:])
+            for line, ascii_line in zip(data_lines, ascii_lines):
+                self.add_data_row(line, ascii_line)
 
     def emit_data_bytes(self, bs, table=True, wave=True):
         if table:
@@ -1313,6 +1381,7 @@ class Decoder(srd.Decoder):
         self._rsp_warnings = []
         self._detail_rows = []
         self._data_rows = []
+        self._ascii_rows = []
         self._sts_rows = []
         self._notes = self._cmd_notes
         self._warnings = self._cmd_warnings

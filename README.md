@@ -48,9 +48,10 @@
 
 解码结果可在 **协议列表查看器** 和波形区的 `eSPI_Bus bits` 行查看：
 
-- 协议列表列：`eSPI: OpCode/Response | eSPI: Details | eSPI: Data | eSPI: STS | eSPI: CRC | eSPI: ERROR/WARING`（DSView 会固定加上 `<解码器 name>: ` 前缀）
+- 协议列表列：`eSPI: OpCode/Response | eSPI: Details | eSPI: Data | eSPI: ASCII | eSPI: STS | eSPI: CRC | eSPI: ERROR/WARING`（DSView 会固定加上 `<解码器 name>: ` 前缀）
 - `Details` 每个属性单独占一行，寄存器字段名后带 `(BITx)` / `(BITx:y)` 位域标注。
 - `Data` 显示全部原始字节，每行最多 8 字节：`00~07:AA BB ...`、`08~15:...`、`16~23:...` 等（冒号后不留空格以适配列宽，保证 8 字节单行显示）。
+- `ASCII` 列与 `Data` 列逐行对应，把同一行最多 8 字节转换为可打印 ASCII 字符：`20h–7Eh` 原样显示，其余字节显示为 `.`（例如 `24 43 50 44 20 00 00 00` 显示为 `$CPD ...`）；单元格首尾保留与其他非 `Data` 列相同的 2 个空格。没有数据的行显示为空。
 - `STS` 响应主行显示 `0xXXXX`，从下一行起逐位显示 12 个有效状态位（BIT10/11/14/15 为保留位不显示，置位时在 `ERROR/WARING` 列告警）。
 - `CRC` 列只显示当前命令或响应的 CRC 十六进制值（如 `3F`、`A7`）；不匹配时在 `ERROR/WARING` 列告警。
 - `ERROR/WARING`（原 `Memo` 列）显示告警、错误和备注。列名使用 `WARING` 而非 `WARNING`，是因为 DSView 会自动隐藏标题包含 `warning`（不区分大小写）或 `bit` 的注解行，完整拼写 `ERROR/WARNING` 会使该列从协议结果表中消失。
@@ -59,7 +60,7 @@
 
 ### 解码器选项
 
-- 注解行共 7 个：`OpCode/Response`、`Details`、`Data`、`STS`、`CRC`、`ERROR/WARING`、`eSPI_Bus bits`，加上最上方整个解码器的显示开关，共 8 个眼睛开关。
+- 注解行共 8 个：`OpCode/Response`、`Details`、`Data`、`ASCII`、`STS`、`CRC`、`ERROR/WARING`、`eSPI_Bus bits`，加上最上方整个解码器的显示开关，共 9 个眼睛开关。
 - 第一个眼睛开关是整个解码器在波形区的显示开关，标签为 `eSPI`（解码器 `name = 'eSPI'`，同时用于在解码器列表中显示和搜索）。
 - 信号通道选择和参数设置位于这些开关之后。
 - `eSPI_Bus bits` 标题含 `bit`，DSView 默认将其仅作为波形显示行，不加入协议结果表列。
@@ -131,7 +132,7 @@
 - Index `8–63`：Reserved，显示原始 Data。
 - Index `64–127`：Platform-specific，显示原始 Data。
 - Index `128–255`：GPIO Expander，解析 Valid/Level 和有效 GPIO0–GPIO3 名称与值。
-- 原始字节完整显示在 `Data` 列（每行最多 8 字节）。
+- 原始字节完整显示在 `Data` 列（每行最多 8 字节），并在相邻 `ASCII` 列显示对应的可打印字符。
 
 ### OOB Channel（Channel 2）
 
